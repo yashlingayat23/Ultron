@@ -16,11 +16,10 @@ import type {
 
 const MODEL_CANDIDATES = [
   "gemini-3-flash-preview",
+  "gemini-3.8-flash",
   "gemini-3.1-flash-lite-preview",
   "gemini-3.1-flash-lite",
-  "gemini-3.8-flash",
   "gemini-flash-latest",
-  "gemini-2.5-flash",
 ] as const;
 
 let cachedWorkingModel: string | null = null;
@@ -468,26 +467,18 @@ Return ONLY valid JSON (no markdown fences if possible, or inside \`\`\`json ...
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (
-      msg.includes("429") ||
-      msg.includes("RESOURCE_EXHAUSTED") ||
-      msg.includes("503") ||
-      msg.includes("UNAVAILABLE") ||
-      msg.includes("overloaded") ||
-      msg.includes("rate limit") ||
-      msg.includes("Search")
-    ) {
-      groundingUnavailable = true;
-      response = await generateWithFallback({
-        contents: `${prompt}\nNote: Live Google Search grounding is temporarily unavailable on the API; summarize calendar, YouTube stats, and watchlist overview without fabricating live intraday prices.`,
-        config: {
-          systemInstruction: `${ULTRON_PERSONA}\nCRITICAL RULE: Always include the exact disclaimer "${disclaimer}" in spokenSummary and never give buy/sell financial recommendations.`,
-          temperature: 0.4,
-        },
-      });
-    } else {
+    // Do not swallow invalid API key errors; fall back for any search/quota/capacity error
+    if (msg.includes("API_KEY") || msg.includes("API key not valid")) {
       throw err;
     }
+    groundingUnavailable = true;
+    response = await generateWithFallback({
+      contents: `${prompt}\nNote: Live Google Search grounding is temporarily unavailable on the API; summarize calendar, YouTube stats, and watchlist overview without fabricating live intraday prices.`,
+      config: {
+        systemInstruction: `${ULTRON_PERSONA}\nCRITICAL RULE: Always include the exact disclaimer "${disclaimer}" in spokenSummary and never give buy/sell financial recommendations.`,
+        temperature: 0.4,
+      },
+    });
   }
 
   // Extract grounding citations if present
