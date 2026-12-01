@@ -58,6 +58,7 @@ export interface VoicePrefs {
 export interface GoogleAuthStatus {
   connected: boolean;
   configured: boolean;
+  redirectUri?: string;
   email?: string;
   name?: string;
   picture?: string;

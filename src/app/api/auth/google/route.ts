@@ -7,6 +7,7 @@ import {
   READONLY_SCOPES,
   YOUTUBE_WRITE_SCOPE,
   getGoogleRedirectUri,
+  getRequestOrigin,
   isGoogleOAuthConfigured,
 } from "@/lib/server/google-oauth";
 
@@ -49,7 +50,7 @@ export async function GET(request: Request) {
     maxAge: 600,
   });
 
-  const redirectUri = getGoogleRedirectUri(url.origin);
+  const redirectUri = getGoogleRedirectUri(getRequestOrigin(request));
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authUrl.searchParams.set("client_id", process.env.GOOGLE_CLIENT_ID!.trim());
   authUrl.searchParams.set("redirect_uri", redirectUri);

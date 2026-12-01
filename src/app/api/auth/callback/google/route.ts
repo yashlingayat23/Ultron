@@ -4,6 +4,7 @@ import {
   GOOGLE_OAUTH_STATE_COOKIE,
   getAppBaseUrl,
   getGoogleRedirectUri,
+  getRequestOrigin,
   isGoogleOAuthConfigured,
   readGoogleSession,
   writeGoogleSession,
@@ -15,7 +16,8 @@ export async function GET(request: Request) {
   const state = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");
 
-  const baseOrigin = getAppBaseUrl(url.origin);
+  const origin = getRequestOrigin(request);
+  const baseOrigin = getAppBaseUrl(origin);
 
   if (oauthError) {
     return NextResponse.redirect(
@@ -51,7 +53,7 @@ export async function GET(request: Request) {
     returnTo = "/google";
   }
 
-  const redirectUri = getGoogleRedirectUri(url.origin);
+  const redirectUri = getGoogleRedirectUri(origin);
   const tokenParams = new URLSearchParams({
     code,
     client_id: process.env.GOOGLE_CLIENT_ID!.trim(),

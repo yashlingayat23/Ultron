@@ -308,6 +308,25 @@ export default function GoogleHubPage() {
           </div>
         </div>
 
+        {status?.configured && !status.connected && status.redirectUri && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-xs">
+            <div className="font-mono text-[11px] text-[#8b93a7] break-all">
+              Google OAuth Redirect URI:{" "}
+              <span className="text-[#00e5ff]">{status.redirectUri}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                handleCopyDraft("oauth-redirect-uri", status.redirectUri!)
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 font-mono text-[11px] text-white hover:bg-white/5"
+            >
+              <Copy className="h-3 w-3 text-[#00e5ff]" />
+              {copiedId === "oauth-redirect-uri" ? "Copied URI" : "Copy URI"}
+            </button>
+          </div>
+        )}
+
         {error && (
           <div className="mt-4 rounded-xl border border-[#ff3046]/40 bg-[#ff3046]/10 px-4 py-2.5 text-xs text-[#ff8a96]">
             {error}

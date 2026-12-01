@@ -36,6 +36,17 @@ export function isGoogleOAuthConfigured(): boolean {
   );
 }
 
+export function getRequestOrigin(request: Request): string {
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (forwardedHost) {
+    const proto =
+      forwardedProto || (forwardedHost.includes("localhost") ? "http" : "https");
+    return `${proto}://${forwardedHost}`;
+  }
+  return new URL(request.url).origin;
+}
+
 export function getAppBaseUrl(requestOrigin: string): string {
   const cleanOrigin = requestOrigin.replace(/\/+$/, "");
   const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
@@ -84,12 +95,14 @@ export async function clearGoogleSession(): Promise<void> {
 }
 
 export function sessionToStatus(
-  session: StoredGoogleSession | null
+  session: StoredGoogleSession | null,
+  redirectUri?: string
 ): GoogleAuthStatus {
   const scopes = session?.scopes ?? [];
   return {
     connected: Boolean(session?.accessToken),
     configured: isGoogleOAuthConfigured(),
+    redirectUri,
     email: session?.email,
     name: session?.name,
     picture: session?.picture,
