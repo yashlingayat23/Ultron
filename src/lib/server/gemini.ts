@@ -15,9 +15,12 @@ import type {
 } from "@/lib/types";
 
 const MODEL_CANDIDATES = [
-  "gemini-2.5-flash",
   "gemini-3-flash-preview",
   "gemini-3.1-flash-lite-preview",
+  "gemini-3.1-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-flash-latest",
+  "gemini-2.5-flash",
 ] as const;
 
 let cachedWorkingModel: string | null = null;
@@ -32,44 +35,79 @@ function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
 }
 
+function formatGeminiError(err: unknown): Error {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.includes("503") || raw.includes("UNAVAILABLE")) {
+    return new Error(
+      "Gemini AI servers are momentarily overloaded (503). Please try again in a few seconds, Boss."
+    );
+  }
+  if (raw.includes("429") || raw.includes("RESOURCE_EXHAUSTED")) {
+    return new Error(
+      "Gemini API rate limit reached (429). Wait a moment and try again, Boss."
+    );
+  }
+  try {
+    const parsed = JSON.parse(raw) as { error?: { message?: string } };
+    if (parsed.error?.message) {
+      return new Error(parsed.error.message);
+    }
+  } catch {
+    // Not JSON
+  }
+  return err instanceof Error ? err : new Error(raw);
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function generateWithFallback(
   params: Omit<Parameters<GoogleGenAI["models"]["generateContent"]>[0], "model">
 ) {
   const ai = getGeminiClient();
-  const order = cachedWorkingModel
-    ? [
-        cachedWorkingModel,
-        ...MODEL_CANDIDATES.filter((m) => m !== cachedWorkingModel),
-      ]
+  const envPreferred = process.env.GEMINI_MODEL?.trim();
+  const baseList = envPreferred
+    ? [envPreferred, ...MODEL_CANDIDATES.filter((m) => m !== envPreferred)]
     : [...MODEL_CANDIDATES];
 
+  const order = cachedWorkingModel
+    ? [cachedWorkingModel, ...baseList.filter((m) => m !== cachedWorkingModel)]
+    : baseList;
+
   let lastError: unknown = null;
-  for (const model of order) {
-    try {
-      const result = await ai.models.generateContent({
-        ...params,
-        model,
-      });
-      cachedWorkingModel = model;
-      return result;
-    } catch (err) {
-      lastError = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      const retryable =
-        msg.includes("404") ||
-        msg.includes("NOT_FOUND") ||
-        msg.includes("503") ||
-        msg.includes("UNAVAILABLE") ||
-        msg.includes("429") ||
-        msg.includes("RESOURCE_EXHAUSTED");
-      if (!retryable) {
-        throw err;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const model of order) {
+      try {
+        const result = await ai.models.generateContent({
+          ...params,
+          model,
+        });
+        cachedWorkingModel = model;
+        return result;
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const retryable =
+          msg.includes("404") ||
+          msg.includes("NOT_FOUND") ||
+          msg.includes("503") ||
+          msg.includes("UNAVAILABLE") ||
+          msg.includes("429") ||
+          msg.includes("RESOURCE_EXHAUSTED");
+        if (!retryable) {
+          throw formatGeminiError(err);
+        }
+        if (msg.includes("503") || msg.includes("UNAVAILABLE")) {
+          await sleep(300);
+        }
       }
     }
+    if (pass === 0) {
+      await sleep(600);
+    }
   }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("All Gemini Flash models failed.");
+  throw formatGeminiError(lastError);
 }
 
 const ULTRON_PERSONA = `You are ULTRON — a personal tactical AI assistant created for your user, whom you always address as "Boss".
@@ -430,10 +468,18 @@ Return ONLY valid JSON (no markdown fences if possible, or inside \`\`\`json ...
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED")) {
+    if (
+      msg.includes("429") ||
+      msg.includes("RESOURCE_EXHAUSTED") ||
+      msg.includes("503") ||
+      msg.includes("UNAVAILABLE") ||
+      msg.includes("overloaded") ||
+      msg.includes("rate limit") ||
+      msg.includes("Search")
+    ) {
       groundingUnavailable = true;
       response = await generateWithFallback({
-        contents: `${prompt}\nNote: Live Google Search grounding is temporarily rate-limited on this API key; summarize calendar, YouTube stats, and watchlist overview without fabricating live intraday prices.`,
+        contents: `${prompt}\nNote: Live Google Search grounding is temporarily unavailable on the API; summarize calendar, YouTube stats, and watchlist overview without fabricating live intraday prices.`,
         config: {
           systemInstruction: `${ULTRON_PERSONA}\nCRITICAL RULE: Always include the exact disclaimer "${disclaimer}" in spokenSummary and never give buy/sell financial recommendations.`,
           temperature: 0.4,
