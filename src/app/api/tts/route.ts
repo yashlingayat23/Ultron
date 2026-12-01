@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.ELEVENLABS_API_KEY;
-    const voiceId = process.env.ELEVENLABS_VOICE_ID;
+    const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
+    const voiceId = process.env.ELEVENLABS_VOICE_ID?.trim();
 
     if (!apiKey || !voiceId) {
       return NextResponse.json(

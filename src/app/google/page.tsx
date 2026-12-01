@@ -264,7 +264,7 @@ export default function GoogleHubPage() {
               </span>
             ) : !status?.configured ? (
               <span className="rounded-xl border border-[#ff3046]/40 bg-[#ff3046]/10 px-3 py-2 font-mono text-xs text-[#ff8a96]">
-                Set GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET in .env.local
+                Set GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET in .env.local (restart server) or Vercel Env Vars (then redeploy)
               </span>
             ) : !status.connected ? (
               <a

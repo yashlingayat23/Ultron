@@ -31,13 +31,14 @@ export interface StoredGoogleSession {
 
 export function isGoogleOAuthConfigured(): boolean {
   return Boolean(
-    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+    process.env.GOOGLE_CLIENT_ID?.trim() &&
+      process.env.GOOGLE_CLIENT_SECRET?.trim()
   );
 }
 
 export function getGoogleRedirectUri(requestOrigin: string): string {
   const base =
-    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "") ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") ||
     requestOrigin.replace(/\/+$/, "");
   return `${base}/api/auth/callback/google`;
 }
@@ -107,8 +108,8 @@ export async function getValidGoogleAccessToken(): Promise<{
   }
 
   const params = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID!,
-    client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+    client_id: process.env.GOOGLE_CLIENT_ID!.trim(),
+    client_secret: process.env.GOOGLE_CLIENT_SECRET!.trim(),
     refresh_token: session.refreshToken,
     grant_type: "refresh_token",
   });

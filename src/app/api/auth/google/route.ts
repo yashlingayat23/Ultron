@@ -51,7 +51,7 @@ export async function GET(request: Request) {
 
   const redirectUri = getGoogleRedirectUri(url.origin);
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  authUrl.searchParams.set("client_id", process.env.GOOGLE_CLIENT_ID!);
+  authUrl.searchParams.set("client_id", process.env.GOOGLE_CLIENT_ID!.trim());
   authUrl.searchParams.set("redirect_uri", redirectUri);
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("scope", scopes.join(" "));

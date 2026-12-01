@@ -54,8 +54,8 @@ export async function GET(request: Request) {
   const redirectUri = getGoogleRedirectUri(url.origin);
   const tokenParams = new URLSearchParams({
     code,
-    client_id: process.env.GOOGLE_CLIENT_ID!,
-    client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+    client_id: process.env.GOOGLE_CLIENT_ID!.trim(),
+    client_secret: process.env.GOOGLE_CLIENT_SECRET!.trim(),
     redirect_uri: redirectUri,
     grant_type: "authorization_code",
   });
