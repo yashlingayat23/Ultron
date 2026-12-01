@@ -36,11 +36,25 @@ export function isGoogleOAuthConfigured(): boolean {
   );
 }
 
+export function getAppBaseUrl(requestOrigin: string): string {
+  const cleanOrigin = requestOrigin.replace(/\/+$/, "");
+  const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
+  if (!envUrl) return cleanOrigin;
+
+  const requestIsLocal =
+    cleanOrigin.includes("localhost") || cleanOrigin.includes("127.0.0.1");
+  const envIsLocal =
+    envUrl.includes("localhost") || envUrl.includes("127.0.0.1");
+
+  // Never override a deployed HTTPS origin with a localhost env var
+  if (envIsLocal && !requestIsLocal) {
+    return cleanOrigin;
+  }
+  return envUrl;
+}
+
 export function getGoogleRedirectUri(requestOrigin: string): string {
-  const base =
-    process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") ||
-    requestOrigin.replace(/\/+$/, "");
-  return `${base}/api/auth/callback/google`;
+  return `${getAppBaseUrl(requestOrigin)}/api/auth/callback/google`;
 }
 
 export async function readGoogleSession(): Promise<StoredGoogleSession | null> {

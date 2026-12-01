@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   GOOGLE_OAUTH_STATE_COOKIE,
+  getAppBaseUrl,
   getGoogleRedirectUri,
   isGoogleOAuthConfigured,
   readGoogleSession,
@@ -14,8 +15,7 @@ export async function GET(request: Request) {
   const state = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");
 
-  const baseOrigin =
-    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "") || url.origin;
+  const baseOrigin = getAppBaseUrl(url.origin);
 
   if (oauthError) {
     return NextResponse.redirect(
