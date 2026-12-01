@@ -440,9 +440,9 @@ export function useUltronVoice({
           const text = (result[0]?.transcript || "").trim();
           const lower = text.toLowerCase();
 
-          // Check if wake phrase was triggered
+          // Check if wake phrase was triggered (includes common speech-to-text variants like "hey electron")
           const wakeMatch = lower.match(
-            /\b(?:hey|hi|ok|okay)?\s*(?:ultron|altron|oltron)\b[,\s:]*(.*)/i
+            /(?:\b(?:hey|hi|ok|okay)\s+(?:ultron|altron|oltron|eltron|ultran|electron)\b|\b(?:ultron|altron|oltron)\b)[,\s:]*(.*)/i
           );
 
           if (wakeMatch && result.isFinal) {
