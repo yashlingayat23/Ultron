@@ -1,0 +1,143 @@
+import { cookies } from "next/headers";
+import { decryptJson, encryptJson } from "./crypto";
+import type { GoogleAuthStatus } from "@/lib/types";
+
+export const GOOGLE_SESSION_COOKIE = "ultron_google_session";
+export const GOOGLE_OAUTH_STATE_COOKIE = "ultron_google_oauth_state";
+
+export const READONLY_SCOPES = [
+  "openid",
+  "email",
+  "profile",
+  "https://www.googleapis.com/auth/youtube.readonly",
+  "https://www.googleapis.com/auth/calendar.readonly",
+] as const;
+
+export const CALENDAR_WRITE_SCOPE =
+  "https://www.googleapis.com/auth/calendar.events";
+
+export const YOUTUBE_WRITE_SCOPE =
+  "https://www.googleapis.com/auth/youtube.force-ssl";
+
+export interface StoredGoogleSession {
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: number; // epoch ms
+  scopes: string[];
+  email?: string;
+  name?: string;
+  picture?: string;
+}
+
+export function isGoogleOAuthConfigured(): boolean {
+  return Boolean(
+    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+  );
+}
+
+export function getGoogleRedirectUri(requestOrigin: string): string {
+  const base =
+    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "") ||
+    requestOrigin.replace(/\/+$/, "");
+  return `${base}/api/auth/callback/google`;
+}
+
+export async function readGoogleSession(): Promise<StoredGoogleSession | null> {
+  const store = await cookies();
+  const raw = store.get(GOOGLE_SESSION_COOKIE)?.value;
+  if (!raw) return null;
+  return decryptJson<StoredGoogleSession>(raw);
+}
+
+export async function writeGoogleSession(
+  session: StoredGoogleSession
+): Promise<void> {
+  const store = await cookies();
+  const sealed = encryptJson(session);
+  store.set(GOOGLE_SESSION_COOKIE, sealed, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30, // 30 days
+  });
+}
+
+export async function clearGoogleSession(): Promise<void> {
+  const store = await cookies();
+  store.delete(GOOGLE_SESSION_COOKIE);
+}
+
+export function sessionToStatus(
+  session: StoredGoogleSession | null
+): GoogleAuthStatus {
+  const scopes = session?.scopes ?? [];
+  return {
+    connected: Boolean(session?.accessToken),
+    configured: isGoogleOAuthConfigured(),
+    email: session?.email,
+    name: session?.name,
+    picture: session?.picture,
+    scopes,
+    hasCalendarRead:
+      scopes.includes("https://www.googleapis.com/auth/calendar.readonly") ||
+      scopes.includes(CALENDAR_WRITE_SCOPE),
+    hasCalendarWrite: scopes.includes(CALENDAR_WRITE_SCOPE),
+    hasYoutubeRead:
+      scopes.includes("https://www.googleapis.com/auth/youtube.readonly") ||
+      scopes.includes(YOUTUBE_WRITE_SCOPE),
+    hasYoutubeWrite: scopes.includes(YOUTUBE_WRITE_SCOPE),
+  };
+}
+
+export async function getValidGoogleAccessToken(): Promise<{
+  accessToken: string;
+  session: StoredGoogleSession;
+} | null> {
+  const session = await readGoogleSession();
+  if (!session) return null;
+
+  // Refresh if token expires within 90 seconds
+  if (Date.now() < session.expiresAt - 90_000) {
+    return { accessToken: session.accessToken, session };
+  }
+
+  if (!session.refreshToken || !isGoogleOAuthConfigured()) {
+    return null;
+  }
+
+  const params = new URLSearchParams({
+    client_id: process.env.GOOGLE_CLIENT_ID!,
+    client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+    refresh_token: session.refreshToken,
+    grant_type: "refresh_token",
+  });
+
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+  });
+
+  if (!res.ok) {
+    return null;
+  }
+
+  const data = (await res.json()) as {
+    access_token?: string;
+    expires_in?: number;
+    scope?: string;
+  };
+
+  if (!data.access_token) return null;
+
+  const updated: StoredGoogleSession = {
+    ...session,
+    accessToken: data.access_token,
+    expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
+    scopes: data.scope ? data.scope.split(" ") : session.scopes,
+  };
+
+  await writeGoogleSession(updated);
+  return { accessToken: updated.accessToken, session: updated };
+}
