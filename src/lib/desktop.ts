@@ -43,6 +43,19 @@ export interface DesktopActionResult {
 const SETTINGS_KEY = "ultron_desktop_link_v1";
 export const DEFAULT_AGENT_URL = "http://127.0.0.1:47823";
 
+export function normalizeAgentUrl(raw?: string): string {
+  const cleaned = (raw || "").trim().replace(/[./\s]+$/, "");
+  if (!cleaned) return DEFAULT_AGENT_URL;
+  const withProto = /^https?:\/\//i.test(cleaned) ? cleaned : `http://${cleaned}`;
+  try {
+    const parsed = new URL(withProto);
+    if (!parsed.hostname) return DEFAULT_AGENT_URL;
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return DEFAULT_AGENT_URL;
+  }
+}
+
 export function getDesktopLink(): DesktopLinkSettings {
   if (typeof window === "undefined") return { url: DEFAULT_AGENT_URL, token: "" };
   try {
@@ -50,7 +63,7 @@ export function getDesktopLink(): DesktopLinkSettings {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DesktopLinkSettings>;
       return {
-        url: parsed.url?.trim() || DEFAULT_AGENT_URL,
+        url: normalizeAgentUrl(parsed.url),
         token: parsed.token?.trim() || "",
       };
     }
@@ -63,7 +76,10 @@ export function getDesktopLink(): DesktopLinkSettings {
 export function saveDesktopLink(settings: DesktopLinkSettings): void {
   window.localStorage.setItem(
     SETTINGS_KEY,
-    JSON.stringify({ url: settings.url.trim(), token: settings.token.trim() })
+    JSON.stringify({
+      url: normalizeAgentUrl(settings.url),
+      token: settings.token.trim(),
+    })
   );
   window.dispatchEvent(new Event("ultron-desktop-link-changed"));
 }
@@ -88,25 +104,42 @@ export async function autoPairDesktopAgent(
   url = getDesktopLink().url
 ): Promise<{ online: boolean; paired: boolean; platform?: string }> {
   const current = getDesktopLink();
-  const status = await pingDesktopAgent({ url, token: current.token });
-  if (status.online && status.paired) return status;
-  if (!status.online) return { online: false, paired: false };
+  const candidates = Array.from(
+    new Set([normalizeAgentUrl(url), DEFAULT_AGENT_URL])
+  );
 
-  try {
-    const res = await fetch(`${url}/pair`, {
-      method: "POST",
-      signal: AbortSignal.timeout(3500),
-    });
-    if (!res.ok) return { online: true, paired: false };
-    const data = (await res.json()) as { ok?: boolean; token?: string; platform?: string };
-    if (data.ok && data.token) {
-      saveDesktopLink({ url, token: data.token });
-      return { online: true, paired: true, platform: data.platform };
+  for (const targetUrl of candidates) {
+    const status = await pingDesktopAgent({ url: targetUrl, token: current.token });
+    if (status.online && status.paired) {
+      if (targetUrl !== current.url) {
+        saveDesktopLink({ url: targetUrl, token: current.token });
+      }
+      return status;
     }
-  } catch {
-    // ignore
+    if (!status.online) continue;
+
+    try {
+      const res = await fetch(`${targetUrl}/pair`, {
+        method: "POST",
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) return { online: true, paired: false };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        token?: string;
+        platform?: string;
+      };
+      if (data.ok && data.token) {
+        saveDesktopLink({ url: targetUrl, token: data.token });
+        return { online: true, paired: true, platform: data.platform };
+      }
+    } catch {
+      // try next candidate
+    }
+    return { online: true, paired: false };
   }
-  return { online: true, paired: false };
+
+  return { online: false, paired: false };
 }
 
 function tryBrowserFallback(action: DesktopAction): DesktopActionResult | null {

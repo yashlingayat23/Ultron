@@ -82,8 +82,21 @@ export default function HomePage() {
       setPrefs(getVoicePrefs());
       setMemoryCount(getMemories().length);
     });
-    void autoPairDesktopAgent().then((res) => setDesktopPaired(res.online && res.paired));
-    return () => cancelAnimationFrame(id);
+
+    const syncDesktopLink = () => {
+      void autoPairDesktopAgent().then((res) =>
+        setDesktopPaired(res.online && res.paired)
+      );
+    };
+    syncDesktopLink();
+
+    const intervalId = setInterval(syncDesktopLink, 10_000);
+    window.addEventListener("focus", syncDesktopLink);
+    return () => {
+      cancelAnimationFrame(id);
+      clearInterval(intervalId);
+      window.removeEventListener("focus", syncDesktopLink);
+    };
   }, []);
 
   // Scroll inside the chat container only (never expand or jump the outer page)
