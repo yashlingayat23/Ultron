@@ -23,9 +23,9 @@ import {
 import { DesktopLinkModal } from "@/components/DesktopLinkModal";
 import { UltronCore } from "@/components/UltronCore";
 import {
+  autoPairDesktopAgent,
   describeDesktopAction,
   parseDesktopCommand,
-  pingDesktopAgent,
   runDesktopAction,
   type DesktopAction,
 } from "@/lib/desktop";
@@ -82,7 +82,7 @@ export default function HomePage() {
       setPrefs(getVoicePrefs());
       setMemoryCount(getMemories().length);
     });
-    void pingDesktopAgent().then((res) => setDesktopPaired(res.online && res.paired));
+    void autoPairDesktopAgent().then((res) => setDesktopPaired(res.online && res.paired));
     return () => cancelAnimationFrame(id);
   }, []);
 

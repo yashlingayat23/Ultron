@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_AGENT_URL,
+  autoPairDesktopAgent,
   getDesktopLink,
   pingDesktopAgent,
   runDesktopAction,
@@ -45,8 +46,18 @@ export function DesktopLinkModal({
       setUrl(saved.url);
       setToken(saved.token);
       setStatus((s) => ({ ...s, checking: true }));
-      void pingDesktopAgent(saved).then((res) => {
-        setStatus({ checking: false, online: res.online, paired: res.paired });
+      void autoPairDesktopAgent(saved.url).then((res) => {
+        const latest = getDesktopLink();
+        setToken(latest.token);
+        setStatus({
+          checking: false,
+          online: res.online,
+          paired: res.paired,
+          note:
+            res.online && res.paired
+              ? "Auto-paired with your local ULTRON Desktop Agent!"
+              : undefined,
+        });
         onStatusChange?.(res.online, res.paired);
       });
     });
@@ -109,12 +120,12 @@ export function DesktopLinkModal({
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[#00e5ff]">
               <Terminal className="h-3.5 w-3.5" />
-              1. Start agent on your laptop
+              1. One-time auto-start install on laptop
             </span>
             <button
               type="button"
               onClick={() => {
-                navigator.clipboard.writeText("npm run agent").catch(() => undefined);
+                navigator.clipboard.writeText("npm run agent:install").catch(() => undefined);
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1500);
               }}
@@ -125,11 +136,11 @@ export function DesktopLinkModal({
             </button>
           </div>
           <code className="block rounded-xl bg-[#050509] px-3 py-2 font-mono text-xs text-[#d6dce8]">
-            npm run agent
+            npm run agent:install
           </code>
           <p className="text-[11px] text-[#8b93a7]">
-            It prints a pairing token in your terminal and listens only on{" "}
-            <code className="text-white">127.0.0.1:47823</code>.
+            Starts the agent silently on <code className="text-white">127.0.0.1:47823</code>{" "}
+            and auto-starts whenever Windows boots. ULTRON auto-pairs on open.
           </p>
         </div>
 

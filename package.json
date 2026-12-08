@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "agent": "node desktop-agent/ultron-agent.mjs"
+    "agent": "node desktop-agent/ultron-agent.mjs",
+    "agent:install": "node desktop-agent/install-autostart.mjs",
+    "agent:uninstall": "node desktop-agent/install-autostart.mjs --uninstall"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

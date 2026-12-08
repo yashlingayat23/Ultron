@@ -328,6 +328,16 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === "POST" && url.pathname === "/pair") {
+    if (!origin || !isAllowedOrigin(origin)) {
+      send(res, 403, { ok: false, error: "Origin not allowed to auto-pair." }, origin);
+      return;
+    }
+    console.log(`[ultron-agent] ${new Date().toLocaleTimeString()} ✓ Auto-paired with ${origin}`);
+    send(res, 200, { ok: true, token: TOKEN, platform: process.platform }, origin);
+    return;
+  }
+
   if (req.method === "POST" && url.pathname === "/action") {
     if (!tokensMatch(req.headers["x-ultron-token"])) {
       send(res, 401, { ok: false, error: "Invalid pairing token." }, origin);

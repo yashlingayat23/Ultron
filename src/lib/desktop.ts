@@ -84,39 +84,115 @@ export async function pingDesktopAgent(
   }
 }
 
+export async function autoPairDesktopAgent(
+  url = getDesktopLink().url
+): Promise<{ online: boolean; paired: boolean; platform?: string }> {
+  const current = getDesktopLink();
+  const status = await pingDesktopAgent({ url, token: current.token });
+  if (status.online && status.paired) return status;
+  if (!status.online) return { online: false, paired: false };
+
+  try {
+    const res = await fetch(`${url}/pair`, {
+      method: "POST",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!res.ok) return { online: true, paired: false };
+    const data = (await res.json()) as { ok?: boolean; token?: string; platform?: string };
+    if (data.ok && data.token) {
+      saveDesktopLink({ url, token: data.token });
+      return { online: true, paired: true, platform: data.platform };
+    }
+  } catch {
+    // ignore
+  }
+  return { online: true, paired: false };
+}
+
+function tryBrowserFallback(action: DesktopAction): DesktopActionResult | null {
+  if (typeof window === "undefined") return null;
+  let targetUrl: string | null = null;
+  let msg = "";
+
+  if (action.type === "google_search" && action.query) {
+    targetUrl = `https://www.google.com/search?q=${encodeURIComponent(action.query)}`;
+    msg = `Opened Google search for "${action.query}" in a new tab.`;
+  } else if (action.type === "youtube_search" && action.query) {
+    targetUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(action.query)}`;
+    msg = `Opened YouTube search for "${action.query}" in a new tab.`;
+  } else if (action.type === "open_url" && action.url) {
+    targetUrl = action.url.startsWith("http") ? action.url : `https://${action.url}`;
+    msg = `Opened ${targetUrl} in a new tab.`;
+  } else if (action.type === "new_tab") {
+    targetUrl = action.url
+      ? action.url.startsWith("http")
+        ? action.url
+        : `https://${action.url}`
+      : "https://www.google.com";
+    msg = "Opened a new browser tab.";
+  }
+
+  if (!targetUrl) return null;
+  window.open(targetUrl, "_blank", "noopener,noreferrer");
+  return { ok: true, action, message: msg };
+}
+
 export async function runDesktopAction(
   action: DesktopAction
 ): Promise<DesktopActionResult> {
-  const settings = getDesktopLink();
+  let settings = getDesktopLink();
+
   if (!settings.token) {
+    const paired = await autoPairDesktopAgent(settings.url);
+    if (paired.paired) {
+      settings = getDesktopLink();
+    }
+  }
+
+  if (!settings.token) {
+    const fallback = tryBrowserFallback(action);
+    if (fallback) return fallback;
     return {
       ok: false,
       action,
       message:
-        "Desktop Link isn't paired yet, Boss. Run `npm run agent` on your laptop and paste the token in Desktop Link.",
+        "Desktop agent isn't running on this laptop yet, Boss. Run `npm run agent:install` once so it auto-starts on boot.",
     };
   }
-  try {
-    const res = await fetch(`${settings.url}/action`, {
+
+  const postAction = async (token: string) =>
+    fetch(`${settings.url}/action`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Ultron-Token": settings.token,
+        "X-Ultron-Token": token,
       },
       body: JSON.stringify(action),
       signal: AbortSignal.timeout(6000),
     });
+
+  try {
+    let res = await postAction(settings.token);
+    if (res.status === 401) {
+      const rePaired = await autoPairDesktopAgent(settings.url);
+      if (rePaired.paired) {
+        settings = getDesktopLink();
+        res = await postAction(settings.token);
+      }
+    }
     const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
     if (!res.ok || !data.ok) {
       return { ok: false, action, message: data.error || "Desktop agent refused the command." };
     }
     return { ok: true, action, message: data.message || "Done." };
   } catch {
+    const fallback = tryBrowserFallback(action);
+    if (fallback) return fallback;
     return {
       ok: false,
       action,
       message:
-        "I can't reach your laptop, Boss. Start the desktop agent with `npm run agent` (this only works on the laptop running it).",
+        "I can't reach your laptop agent, Boss. Run `npm run agent:install` once so it stays active automatically.",
     };
   }
 }
