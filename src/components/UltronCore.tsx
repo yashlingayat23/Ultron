@@ -10,8 +10,8 @@ interface UltronCoreProps {
 }
 
 const STATE_LABELS: Record<CoreState, { title: string; subtitle: string }> = {
-  idle: { title: "STANDBY", subtitle: 'Say "Hey Ultron" or tap the Core' },
-  listening: { title: "LISTENING", subtitle: "Voice channel open, Boss" },
+  idle: { title: "STANDBY", subtitle: "Tap the Core to open always-on mic" },
+  listening: { title: "ALWAYS LISTENING", subtitle: "Speak anytime — no wake phrase needed" },
   thinking: { title: "PROCESSING", subtitle: "Synthesizing neural response" },
   speaking: { title: "TRANSMITTING", subtitle: "Ultron audio stream active" },
   meeting: { title: "MEETING MODE", subtitle: "Capturing live room audio" },

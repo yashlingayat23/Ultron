@@ -71,6 +71,7 @@ export interface WatchlistStock {
 export interface VoicePrefs {
   speechLang: "en-IN" | "en-US";
   wakeWordEnabled: boolean;
+  alwaysListen: boolean;
   autoSpeak: boolean;
 }
 

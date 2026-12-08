@@ -25,6 +25,7 @@ export const DEFAULT_WATCHLIST: WatchlistStock[] = [
 export const DEFAULT_VOICE_PREFS: VoicePrefs = {
   speechLang: "en-IN",
   wakeWordEnabled: false,
+  alwaysListen: true,
   autoSpeak: true,
 };
 
@@ -185,7 +186,12 @@ export function saveWatchlist(stocks: WatchlistStock[]): void {
 }
 
 export function getVoicePrefs(): VoicePrefs {
-  return safeRead<VoicePrefs>(KEYS.voicePrefs, DEFAULT_VOICE_PREFS);
+  const stored = safeRead<Partial<VoicePrefs>>(KEYS.voicePrefs, DEFAULT_VOICE_PREFS);
+  return {
+    ...DEFAULT_VOICE_PREFS,
+    ...stored,
+    alwaysListen: stored.alwaysListen ?? true,
+  };
 }
 
 export function saveVoicePrefs(prefs: VoicePrefs): void {

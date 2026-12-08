@@ -271,7 +271,8 @@ export default function HomePage() {
 
   const voice = useUltronVoice({
     speechLang: prefs.speechLang,
-    wakeWordEnabled: prefs.wakeWordEnabled,
+    alwaysListen: prefs.alwaysListen,
+    isBusy: isThinking,
     onCommand: sendToUltron,
   });
 
@@ -285,7 +286,7 @@ export default function HomePage() {
     ? "speaking"
     : isThinking
     ? "thinking"
-    : voice.isListening || voice.wakeAwake
+    : voice.isListening
     ? "listening"
     : "idle";
 
@@ -365,18 +366,24 @@ export default function HomePage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() =>
-              updatePrefs({ wakeWordEnabled: !prefs.wakeWordEnabled })
-            }
+            onClick={() => {
+              const next = !prefs.alwaysListen;
+              updatePrefs({ alwaysListen: next });
+              if (!next) {
+                voice.stopListening();
+              } else {
+                voice.startListening();
+              }
+            }}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider transition ${
-              prefs.wakeWordEnabled
+              prefs.alwaysListen
                 ? "border-[#00e5ff]/70 bg-[#00e5ff]/15 text-[#00e5ff] shadow-[0_0_14px_rgba(0,229,255,0.22)]"
                 : "border-white/12 bg-black/55 text-[#8b93a7] hover:text-white"
             }`}
           >
             <Ear className="h-3.5 w-3.5" />
             <span>
-              Wake &ldquo;Hey Ultron&rdquo;: {prefs.wakeWordEnabled ? "ON" : "OFF"}
+              Always Listen: {prefs.alwaysListen ? "ON" : "OFF"}
             </span>
           </button>
 
@@ -445,9 +452,9 @@ export default function HomePage() {
               onClick={handleMicPress}
             />
 
-            {(voice.interimTranscript || voice.wakeAwake) && (
+            {voice.interimTranscript && (
               <div className="mt-3 w-full rounded-xl border border-[#00e5ff]/40 bg-[#00e5ff]/10 px-3.5 py-2 text-center font-mono text-xs text-[#00e5ff]">
-                {voice.interimTranscript || "Wake phrase detected — speak now, Boss..."}
+                {voice.interimTranscript}
               </div>
             )}
 

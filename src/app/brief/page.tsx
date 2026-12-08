@@ -31,7 +31,7 @@ export default function MorningBriefPage() {
 
   const voice = useUltronVoice({
     speechLang: "en-IN",
-    wakeWordEnabled: false,
+    alwaysListen: false,
     onCommand: () => {},
   });
 
