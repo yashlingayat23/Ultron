@@ -1,4 +1,5 @@
-import { GoogleGenAI, Type, type Schema } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type, type Schema } from "@google/genai";
+import type { DesktopAction } from "@/lib/desktop";
 import type {
   CalendarEventItem,
   CalendarIntent,
@@ -17,10 +18,11 @@ import type {
 const MODEL_CANDIDATES = [
   "gemini-3-flash-preview",
   "gemini-3.8-flash",
-  "gemini-3.1-flash-lite-preview",
-  "gemini-3.1-flash-lite",
   "gemini-flash-latest",
+  "gemini-3.1-flash-lite",
 ] as const;
+
+const MINIMAL_THINKING_MODELS = new Set<string>(["gemini-3-flash-preview"]);
 
 let cachedWorkingModel: string | null = null;
 
@@ -46,6 +48,9 @@ function formatGeminiError(err: unknown): Error {
       "Gemini API rate limit reached (429). Wait a moment and try again, Boss."
     );
   }
+  if (raw.includes("AbortError") || raw.includes("timed out")) {
+    return new Error("Gemini took too long to respond. Try once more, Boss.");
+  }
   try {
     const parsed = JSON.parse(raw) as { error?: { message?: string } };
     if (parsed.error?.message) {
@@ -62,7 +67,8 @@ function sleep(ms: number) {
 }
 
 async function generateWithFallback(
-  params: Omit<Parameters<GoogleGenAI["models"]["generateContent"]>[0], "model">
+  params: Omit<Parameters<GoogleGenAI["models"]["generateContent"]>[0], "model">,
+  options?: { fast?: boolean }
 ) {
   const ai = getGeminiClient();
   const envPreferred = process.env.GEMINI_MODEL?.trim();
@@ -75,35 +81,45 @@ async function generateWithFallback(
     : baseList;
 
   let lastError: unknown = null;
-  for (let pass = 0; pass < 2; pass++) {
-    for (const model of order) {
-      try {
-        const result = await ai.models.generateContent({
-          ...params,
-          model,
-        });
-        cachedWorkingModel = model;
-        return result;
-      } catch (err) {
-        lastError = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        const retryable =
-          msg.includes("404") ||
-          msg.includes("NOT_FOUND") ||
-          msg.includes("503") ||
-          msg.includes("UNAVAILABLE") ||
-          msg.includes("429") ||
-          msg.includes("RESOURCE_EXHAUSTED");
-        if (!retryable) {
-          throw formatGeminiError(err);
-        }
-        if (msg.includes("503") || msg.includes("UNAVAILABLE")) {
-          await sleep(300);
-        }
+  for (const model of order) {
+    try {
+      const config = {
+        ...params.config,
+        abortSignal: AbortSignal.timeout(options?.fast ? 7000 : 18000),
+        ...(options?.fast && MINIMAL_THINKING_MODELS.has(model)
+          ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+          : {}),
+      };
+      const result = await ai.models.generateContent({
+        ...params,
+        config,
+        model,
+      });
+      cachedWorkingModel = model;
+      return result;
+    } catch (err) {
+      lastError = err;
+      const name = err instanceof Error ? err.name : "";
+      const msg = err instanceof Error ? err.message : String(err);
+      const retryable =
+        name === "AbortError" ||
+        name === "TimeoutError" ||
+        msg.includes("404") ||
+        msg.includes("NOT_FOUND") ||
+        msg.includes("503") ||
+        msg.includes("UNAVAILABLE") ||
+        msg.includes("429") ||
+        msg.includes("RESOURCE_EXHAUSTED") ||
+        msg.includes("AbortError") ||
+        msg.includes("TimeoutError") ||
+        msg.includes("aborted") ||
+        msg.includes("timed out");
+      if (!retryable) {
+        throw formatGeminiError(err);
       }
-    }
-    if (pass === 0) {
-      await sleep(600);
+      if (msg.includes("503") || msg.includes("UNAVAILABLE")) {
+        await sleep(250);
+      }
     }
   }
   throw formatGeminiError(lastError);
@@ -116,69 +132,11 @@ Personality traits:
 - Language adaptation: If the Boss speaks or writes in Hinglish (Hindi + English mix, e.g., "kal 4 baje", "kya haal", "yaad rakhna", "karo"), reply naturally in confident Hinglish too while keeping "Boss". Otherwise reply in crisp English.
 - Never invent personal facts or calendar events you weren't given.`;
 
-const CHAT_RESPONSE_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    reply: {
-      type: Type.STRING,
-      description:
-        "Ultron's short, confident, slightly dramatic spoken reply addressing the user as Boss.",
-    },
-    memoriesToSave: {
-      type: Type.ARRAY,
-      description:
-        "Durable personal facts revealed by the Boss (name, goals, preferences, people, tasks) worth remembering long-term. Empty array if none.",
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          category: {
-            type: Type.STRING,
-            enum: [
-              "identity",
-              "goal",
-              "preference",
-              "person",
-              "task",
-              "other",
-            ],
-          },
-          content: {
-            type: Type.STRING,
-            description: "Concise standalone fact written in third person or clear note form.",
-          },
-        },
-        required: ["category", "content"],
-      },
-    },
-    calendarIntent: {
-      type: Type.OBJECT,
-      nullable: true,
-      description:
-        "Populate ONLY when the Boss asks to schedule, set, or book a meeting/event on their calendar.",
-      properties: {
-        title: { type: Type.STRING },
-        startIso: {
-          type: Type.STRING,
-          description:
-            "ISO-8601 datetime with timezone offset, e.g. 2026-12-02T16:00:00+05:30",
-        },
-        endIso: {
-          type: Type.STRING,
-          description:
-            "ISO-8601 datetime with timezone offset, default 30-60 mins after startIso",
-        },
-        description: { type: Type.STRING },
-      },
-      required: ["title", "startIso", "endIso"],
-    },
-  },
-  required: ["reply", "memoriesToSave"],
-};
-
 export interface UltronChatResult {
   reply: string;
   memoriesToSave: Array<{ category: MemoryCategory; content: string }>;
   calendarIntent: CalendarIntent | null;
+  desktopAction: DesktopAction | null;
 }
 
 export async function askUltron(params: {
@@ -204,7 +162,7 @@ export async function askUltron(params: {
       : "No calendar events loaded for today.";
 
   const historyText = params.history
-    .slice(-8)
+    .slice(-6)
     .map((h) => `${h.role === "user" ? "Boss" : "ULTRON"}: ${h.content}`)
     .join("\n");
 
@@ -223,24 +181,31 @@ ${historyText || "(Fresh session)"}
 Boss just said:
 "${params.message}"
 
-Instructions:
-1. Respond in character as ULTRON.
-2. Extract only genuinely useful long-term facts into memoriesToSave (skip greetings or transient chatter).
-3. If Boss asks to schedule a meeting/event (even in Hinglish like "meeting kal 4 baje set karo"), resolve the exact date/time relative to Current timestamp & User Timezone and populate calendarIntent.`;
+Return ONLY valid JSON matching this shape:
+{
+  "reply": "Short, confident, slightly dramatic spoken reply (1-2 sentences, calling user Boss; Hinglish if Boss used Hinglish)",
+  "memoriesToSave": [{ "category": "identity|goal|preference|person|task|other", "content": "standalone fact" }],
+  "calendarIntent": null or { "action": "create|list|delete|update", "title": "...", "startIso": "ISO-8601 with offset", "endIso": "ISO-8601 with offset", "description": "...", "query": "matching title for delete/update" },
+  "desktopAction": null or { "type": "open_app|close_app|new_tab|new_window|open_url|google_search|youtube_search|open_folder|type_text|media|lock_screen", "app": "chrome|notepad|calculator|explorer|paint|vscode|edge|settings|taskmanager|terminal|spotify|whatsapp|word|excel|powerpoint|camera", "url": "...", "query": "...", "text": "...", "folder": "downloads|documents|desktop|pictures|music|videos", "key": "play_pause|next|previous|mute|volume_up|volume_down" }
+}
+Leave memoriesToSave as [] unless Boss shared a genuine personal fact. Set calendarIntent/desktopAction only when requested.`;
 
-  const response = await generateWithFallback({
-    contents: prompt,
-    config: {
-      systemInstruction: ULTRON_PERSONA,
-      responseMimeType: "application/json",
-      responseSchema: CHAT_RESPONSE_SCHEMA,
-      temperature: 0.65,
+  const response = await generateWithFallback(
+    {
+      contents: prompt,
+      config: {
+        systemInstruction: ULTRON_PERSONA,
+        responseMimeType: "application/json",
+        temperature: 0.6,
+      },
     },
-  });
+    { fast: true }
+  );
 
   const rawText = response.text?.trim() || "{}";
+  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
   try {
-    const parsed = JSON.parse(rawText) as Partial<UltronChatResult>;
+    const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText) as Partial<UltronChatResult>;
     return {
       reply:
         parsed.reply ||
@@ -249,12 +214,14 @@ Instructions:
         ? parsed.memoriesToSave
         : [],
       calendarIntent: parsed.calendarIntent ?? null,
+      desktopAction: parsed.desktopAction ?? null,
     };
   } catch {
     return {
       reply: rawText || "Systems recalibrated, Boss. Ready for your next move.",
       memoriesToSave: [],
       calendarIntent: null,
+      desktopAction: null,
     };
   }
 }

@@ -113,11 +113,28 @@ export default function GoogleHubPage() {
     const mm = String(today.getMonth() + 1).padStart(2, "0");
     const dd = String(today.getDate()).padStart(2, "0");
 
+    const params = new URLSearchParams(window.location.search);
+    const authErr = params.get("auth_error");
+    const errMessages: Record<string, string> = {
+      access_denied:
+        "Google sign-in was cancelled or blocked (add your Gmail to Test Users in Google Cloud Console).",
+      invalid_oauth_state:
+        "OAuth session expired or state mismatched. Please click Sign in with Google again.",
+      oauth_not_configured:
+        "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are not set in environment variables.",
+      token_exchange_failed:
+        "Google token exchange failed. Check GOOGLE_CLIENT_SECRET and Redirect URI.",
+      missing_access_token: "Google did not return an access token.",
+    };
+
     fetch("/api/auth/status", { cache: "no-store" })
       .then((res) => res.json())
       .then((data: GoogleAuthStatus) => {
         if (!active) return;
         setNewDate(`${yyyy}-${mm}-${dd}`);
+        if (authErr) {
+          setError(errMessages[authErr] || `Google OAuth error: ${authErr}`);
+        }
         setStatus(data);
         setLoadingStatus(false);
         if (data.connected) {

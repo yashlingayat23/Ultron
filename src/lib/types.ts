@@ -18,19 +18,37 @@ export interface MemoryItem {
   updatedAt: string;
 }
 
+export type CalendarIntentAction = "create" | "list" | "delete" | "update";
+
 export interface CalendarIntent {
-  title: string;
-  startIso: string;
-  endIso: string;
+  action?: CalendarIntentAction;
+  title?: string;
+  startIso?: string;
+  endIso?: string;
   description?: string;
   location?: string;
+  query?: string;
 }
 
 export interface CalendarActionResult {
-  status: "created" | "needs_auth" | "needs_write_scope" | "error";
+  status:
+    | "created"
+    | "listed"
+    | "deleted"
+    | "updated"
+    | "needs_auth"
+    | "needs_write_scope"
+    | "error";
   event?: CalendarEventItem;
+  events?: CalendarEventItem[];
   intent?: CalendarIntent;
   message?: string;
+}
+
+export interface ChatDesktopActionNote {
+  label: string;
+  ok: boolean;
+  message: string;
 }
 
 export interface ChatMessage {
@@ -40,6 +58,7 @@ export interface ChatMessage {
   timestamp: string;
   memoriesSaved?: string[];
   calendarAction?: CalendarActionResult;
+  desktopAction?: ChatDesktopActionNote;
   ttsSource?: "elevenlabs" | "browser" | "none";
 }
 

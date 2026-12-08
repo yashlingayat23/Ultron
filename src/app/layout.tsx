@@ -1,11 +1,14 @@
 import type { Metadata, Viewport } from "next";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/space-grotesk";
+import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 import { HudShell } from "@/components/HudShell";
 
 export const metadata: Metadata = {
   title: "ULTRON // Personal Voice AI",
   description:
-    "Dark futuristic personal voice AI assistant powered by Gemini & ElevenLabs with Memory, Google Workspace, Meeting Mode & Morning Brief.",
+    "Dark futuristic personal voice AI assistant powered by Gemini & ElevenLabs with Desktop Automation, Memory, Google Workspace & Morning Brief.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

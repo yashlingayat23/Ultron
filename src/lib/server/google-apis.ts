@@ -88,16 +88,21 @@ export async function createCalendarEvent(
   intent: CalendarIntent,
   timeZone = "Asia/Kolkata"
 ): Promise<CalendarEventItem> {
+  const startIso = intent.startIso || new Date(Date.now() + 3600_000).toISOString();
+  const endIso =
+    intent.endIso || new Date(new Date(startIso).getTime() + 45 * 60_000).toISOString();
+  const title = intent.title || "Meeting with Ultron";
+
   const body = {
-    summary: intent.title,
+    summary: title,
     description: intent.description || "Scheduled via ULTRON Voice Assistant",
     location: intent.location,
     start: {
-      dateTime: intent.startIso,
+      dateTime: startIso,
       timeZone,
     },
     end: {
-      dateTime: intent.endIso,
+      dateTime: endIso,
       timeZone,
     },
   };
@@ -130,9 +135,147 @@ export async function createCalendarEvent(
 
   return {
     id: ev.id,
-    summary: ev.summary || intent.title,
-    start: ev.start?.dateTime || intent.startIso,
-    end: ev.end?.dateTime || intent.endIso,
+    summary: ev.summary || title,
+    start: ev.start?.dateTime || startIso,
+    end: ev.end?.dateTime || endIso,
+    location: ev.location,
+    htmlLink: ev.htmlLink,
+  };
+}
+
+export async function listUpcomingCalendarEvents(
+  accessToken: string,
+  daysAhead = 2
+): Promise<CalendarEventItem[]> {
+  const timeMin = new Date().toISOString();
+  const timeMax = new Date(Date.now() + daysAhead * 86_400_000).toISOString();
+  const url = new URL(
+    "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+  );
+  url.searchParams.set("timeMin", timeMin);
+  url.searchParams.set("timeMax", timeMax);
+  url.searchParams.set("singleEvents", "true");
+  url.searchParams.set("orderBy", "startTime");
+  url.searchParams.set("maxResults", "15");
+
+  const res = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Calendar list error (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    items?: Array<{
+      id: string;
+      summary?: string;
+      status?: string;
+      location?: string;
+      htmlLink?: string;
+      start?: { dateTime?: string; date?: string };
+      end?: { dateTime?: string; date?: string };
+    }>;
+  };
+  return (data.items ?? []).map((ev) => ({
+    id: ev.id,
+    summary: ev.summary || "(Untitled meeting)",
+    start: ev.start?.dateTime || ev.start?.date || "",
+    end: ev.end?.dateTime || ev.end?.date || "",
+    location: ev.location,
+    htmlLink: ev.htmlLink,
+    status: ev.status,
+  }));
+}
+
+async function findMatchingCalendarEvent(
+  accessToken: string,
+  query: string
+): Promise<CalendarEventItem | null> {
+  const upcoming = await listUpcomingCalendarEvents(accessToken, 14);
+  const q = query.trim().toLowerCase();
+  if (!q) return upcoming[0] ?? null;
+  return (
+    upcoming.find((ev) => ev.summary.toLowerCase().includes(q)) ??
+    upcoming.find((ev) =>
+      q.split(/\s+/).some((w) => w.length > 2 && ev.summary.toLowerCase().includes(w))
+    ) ??
+    null
+  );
+}
+
+export async function deleteCalendarEventByQuery(
+  accessToken: string,
+  query: string
+): Promise<CalendarEventItem> {
+  const match = await findMatchingCalendarEvent(accessToken, query);
+  if (!match) {
+    throw new Error(`No upcoming event matching "${query}" was found.`);
+  }
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(
+      match.id
+    )}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok && res.status !== 204) {
+    throw new Error(`Calendar delete error (${res.status})`);
+  }
+  return match;
+}
+
+export async function updateCalendarEventByQuery(
+  accessToken: string,
+  intent: CalendarIntent,
+  timeZone = "Asia/Kolkata"
+): Promise<CalendarEventItem> {
+  const match = await findMatchingCalendarEvent(
+    accessToken,
+    intent.query || intent.title || ""
+  );
+  if (!match) {
+    throw new Error(
+      `No upcoming event matching "${intent.query || intent.title || ""}" was found.`
+    );
+  }
+
+  const patch: Record<string, unknown> = {};
+  if (intent.title) patch.summary = intent.title;
+  if (intent.description) patch.description = intent.description;
+  if (intent.startIso) patch.start = { dateTime: intent.startIso, timeZone };
+  if (intent.endIso) patch.end = { dateTime: intent.endIso, timeZone };
+
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(
+      match.id
+    )}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(patch),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`Calendar update error (${res.status})`);
+  }
+  const ev = (await res.json()) as {
+    id: string;
+    summary?: string;
+    htmlLink?: string;
+    location?: string;
+    start?: { dateTime?: string; date?: string };
+    end?: { dateTime?: string; date?: string };
+  };
+  return {
+    id: ev.id,
+    summary: ev.summary || match.summary,
+    start: ev.start?.dateTime || match.start,
+    end: ev.end?.dateTime || match.end,
     location: ev.location,
     htmlLink: ev.htmlLink,
   };

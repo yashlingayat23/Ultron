@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const callElevenLabs = async (targetVoiceId: string) => {
       const endpoint = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
         targetVoiceId
-      )}/stream?optimize_streaming_latency=3`;
+      )}/stream?optimize_streaming_latency=4&output_format=mp3_22050_32`;
 
       return fetch(endpoint, {
         method: "POST",
@@ -45,10 +45,11 @@ export async function POST(request: Request) {
           voice_settings: {
             stability: 0.45,
             similarity_boost: 0.8,
-            style: 0.35,
+            style: 0.3,
             use_speaker_boost: true,
           },
         }),
+        signal: AbortSignal.timeout(8000),
       });
     };
 

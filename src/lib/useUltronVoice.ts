@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-
-const emptySubscribe = () => () => {};
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -47,6 +39,8 @@ interface SpeechRecognitionLike extends EventTarget {
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
+const emptySubscribe = () => () => {};
+
 function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as {
@@ -55,6 +49,9 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   };
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
+
+const WAKE_REGEX =
+  /(?:\b(?:hey|hi|ok|okay)\s+(?:ultron|altron|oltron|eltron|ultran|electron)\b|\b(?:ultron|altron|oltron)\b)[,\s:.-]*(.*)/i;
 
 export interface UseUltronVoiceOptions {
   speechLang: "en-IN" | "en-US";
@@ -72,6 +69,7 @@ export function useUltronVoice({
     () => Boolean(getSpeechRecognitionCtor()),
     () => false
   );
+
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isMeetingRecording, setIsMeetingRecording] = useState(false);
@@ -96,11 +94,16 @@ export function useUltronVoice({
   const analyserRef = useRef<AnalyserNode | null>(null);
   const rafRef = useRef<number>(0);
 
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const micAnalyserRef = useRef<AnalyserNode | null>(null);
+
   const isSpeakingRef = useRef(false);
   const isListeningRef = useRef(false);
   const isMeetingRef = useRef(false);
   const wakeEnabledRef = useRef(wakeWordEnabled);
   const wakeAwakeRef = useRef(false);
+  const submittedForTurnRef = useRef(false);
 
   useEffect(() => {
     wakeEnabledRef.current = wakeWordEnabled;
@@ -114,6 +117,16 @@ export function useUltronVoice({
     setAudioLevel(0);
   }, []);
 
+  const stopMicMeter = useCallback(() => {
+    if (micStreamRef.current) {
+      for (const track of micStreamRef.current.getTracks()) track.stop();
+      micStreamRef.current = null;
+    }
+    micSourceRef.current?.disconnect();
+    micSourceRef.current = null;
+    micAnalyserRef.current = null;
+  }, []);
+
   const startAnalyserMeter = useCallback((analyser: AnalyserNode) => {
     const data = new Uint8Array(analyser.frequencyBinCount);
     const tick = () => {
@@ -121,12 +134,43 @@ export function useUltronVoice({
       let sum = 0;
       for (let i = 0; i < data.length; i++) sum += data[i];
       const avg = sum / data.length / 255;
-      setAudioLevel(Math.min(1, avg * 2.2));
+      setAudioLevel(Math.min(1, avg * 2.4));
       rafRef.current = requestAnimationFrame(tick);
     };
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(tick);
   }, []);
+
+  const startMicMeter = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      return;
+    }
+    try {
+      stopMicMeter();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      micStreamRef.current = stream;
+      if (!audioCtxRef.current) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        audioCtxRef.current = new AudioCtx();
+      }
+      if (audioCtxRef.current.state === "suspended") {
+        await audioCtxRef.current.resume().catch(() => undefined);
+      }
+      const source = audioCtxRef.current.createMediaStreamSource(stream);
+      const analyser = audioCtxRef.current.createAnalyser();
+      analyser.fftSize = 128;
+      source.connect(analyser);
+      micSourceRef.current = source;
+      micAnalyserRef.current = analyser;
+      startAnalyserMeter(analyser);
+    } catch {
+      // SpeechRecognition may still work without separate Web Audio metering
+    }
+  }, [startAnalyserMeter, stopMicMeter]);
 
   const stopSpeaking = useCallback(() => {
     if (audioElRef.current) {
@@ -151,7 +195,7 @@ export function useUltronVoice({
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = speechLang;
-        utter.rate = 1.02;
+        utter.rate = 1.05;
         utter.pitch = 0.88;
 
         isSpeakingRef.current = true;
@@ -166,19 +210,14 @@ export function useUltronVoice({
         };
         rafRef.current = requestAnimationFrame(pulse);
 
-        utter.onend = () => {
+        const done = () => {
           isSpeakingRef.current = false;
           setIsSpeaking(false);
           stopMeter();
           resolve("browser");
         };
-        utter.onerror = () => {
-          isSpeakingRef.current = false;
-          setIsSpeaking(false);
-          stopMeter();
-          resolve("browser");
-        };
-
+        utter.onend = done;
+        utter.onerror = done;
         window.speechSynthesis.speak(utter);
       });
     },
@@ -191,11 +230,10 @@ export function useUltronVoice({
       if (!cleaned) return "none";
 
       stopSpeaking();
-      // Pause wake listener while speaking to prevent self-trigger
       try {
         wakeRecRef.current?.stop();
       } catch {
-        // Ignore
+        // ignore
       }
 
       try {
@@ -218,24 +256,20 @@ export function useUltronVoice({
         if (!audioCtxRef.current) {
           const AudioCtx =
             window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext })
-              .webkitAudioContext;
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
           audioCtxRef.current = new AudioCtx();
         }
         if (audioCtxRef.current.state === "suspended") {
           await audioCtxRef.current.resume().catch(() => undefined);
         }
         if (!sourceNodeRef.current) {
-          sourceNodeRef.current =
-            audioCtxRef.current.createMediaElementSource(audio);
+          sourceNodeRef.current = audioCtxRef.current.createMediaElementSource(audio);
           analyserRef.current = audioCtxRef.current.createAnalyser();
           analyserRef.current.fftSize = 128;
           sourceNodeRef.current.connect(analyserRef.current);
           analyserRef.current.connect(audioCtxRef.current.destination);
         }
 
-        // Stream via MediaSource when supported for ultra-fast first-byte audio,
-        // fallback cleanly to Blob URL on iOS Safari.
         let objectUrl = "";
         const canStreamMpeg =
           typeof MediaSource !== "undefined" &&
@@ -283,7 +317,7 @@ export function useUltronVoice({
                   mediaSource.endOfStream();
                 }
               } catch {
-                // Ignore abort when user stops playback mid-stream
+                // Ignore stream abort
               }
             },
             { once: true }
@@ -323,24 +357,29 @@ export function useUltronVoice({
     [speakWithBrowserFallback, startAnalyserMeter, stopMeter, stopSpeaking]
   );
 
-  // One-shot / push-to-talk command capture
+  // One-shot / tap-to-talk command capture
   const stopListening = useCallback(() => {
     try {
       activeRecRef.current?.stop();
     } catch {
-      // Ignore
+      // ignore
     }
-    activeRecRef.current = null;
+    stopMicMeter();
+    stopMeter();
     isListeningRef.current = false;
     setIsListening(false);
-    setInterimTranscript("");
-  }, []);
+  }, [stopMeter, stopMicMeter]);
 
   const startListening = useCallback(() => {
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setVoiceError("Microphone requires HTTPS (or localhost). Open the Vercel HTTPS URL.");
+      return;
+    }
+
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setVoiceError(
-        "Web Speech API is unavailable in this browser. Try Chrome or Edge, or type below."
+        "Speech recognition isn't supported in this browser. Use Chrome, Edge, or Safari."
       );
       return;
     }
@@ -348,10 +387,11 @@ export function useUltronVoice({
     setVoiceError(null);
     stopSpeaking();
     try {
-      wakeRecRef.current?.stop();
+      wakeRecRef.current?.abort();
     } catch {
-      // Ignore
+      // ignore
     }
+    wakeRecRef.current = null;
 
     const rec = new Ctor();
     rec.lang = speechLang;
@@ -359,10 +399,15 @@ export function useUltronVoice({
     rec.interimResults = true;
     activeRecRef.current = rec;
     isListeningRef.current = true;
+    submittedForTurnRef.current = false;
     setIsListening(true);
     setInterimTranscript("");
 
+    void startMicMeter();
+
     let finalBuffer = "";
+    let latestTranscript = "";
+
     rec.onresult = (event) => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -374,22 +419,35 @@ export function useUltronVoice({
           interim += text;
         }
       }
-      setInterimTranscript((finalBuffer + interim).trim());
+      latestTranscript = (finalBuffer + interim).trim();
+      setInterimTranscript(latestTranscript);
     };
 
     rec.onerror = (event) => {
-      if (event.error !== "no-speech" && event.error !== "aborted") {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        setVoiceError(
+          "Microphone permission blocked. Allow mic access in browser site settings and retry."
+        );
+      } else if (event.error === "audio-capture") {
+        setVoiceError("No working microphone detected on this device.");
+      } else if (event.error === "network") {
+        setVoiceError("Speech service network hiccup. Check connection or type below.");
+      } else if (event.error !== "no-speech" && event.error !== "aborted") {
         setVoiceError(`Mic error: ${event.error}`);
       }
     };
 
     rec.onend = () => {
+      stopMicMeter();
+      stopMeter();
       isListeningRef.current = false;
       setIsListening(false);
       activeRecRef.current = null;
-      const submitted = finalBuffer.trim();
+
+      const submitted = (finalBuffer.trim() || latestTranscript).trim();
       setInterimTranscript("");
-      if (submitted) {
+      if (submitted && !submittedForTurnRef.current) {
+        submittedForTurnRef.current = true;
         onCommandRef.current(submitted);
       }
     };
@@ -397,25 +455,29 @@ export function useUltronVoice({
     try {
       rec.start();
     } catch {
+      stopMicMeter();
+      stopMeter();
       isListeningRef.current = false;
       setIsListening(false);
+      setVoiceError("Could not start microphone. Tap again to retry.");
     }
-  }, [speechLang, stopSpeaking]);
+  }, [speechLang, startMicMeter, stopMeter, stopMicMeter, stopSpeaking]);
 
-  // Wake phrase ("Hey Ultron") continuous listener when enabled & app is open
+  // Wake phrase ("Hey Ultron" / "Ultron") continuous listener when enabled
   useEffect(() => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor || !wakeWordEnabled || isListening || isMeetingRecording || isSpeaking) {
       try {
-        wakeRecRef.current?.stop();
+        wakeRecRef.current?.abort();
       } catch {
-        // Ignore
+        // ignore
       }
       wakeRecRef.current = null;
       return;
     }
 
     let cancelled = false;
+    let restartTimer: ReturnType<typeof setTimeout> | null = null;
 
     const startWakeLoop = () => {
       if (
@@ -438,30 +500,37 @@ export function useUltronVoice({
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
           const text = (result[0]?.transcript || "").trim();
-          const lower = text.toLowerCase();
+          const wakeMatch = text.match(WAKE_REGEX);
 
-          // Check if wake phrase was triggered (includes common speech-to-text variants like "hey electron")
-          const wakeMatch = lower.match(
-            /(?:\b(?:hey|hi|ok|okay)\s+(?:ultron|altron|oltron|eltron|ultran|electron)\b|\b(?:ultron|altron|oltron)\b)[,\s:]*(.*)/i
-          );
-
-          if (wakeMatch && result.isFinal) {
-            const trailingCommand = (wakeMatch[1] || "").trim();
-            if (trailingCommand.length >= 2) {
-              wakeAwakeRef.current = false;
-              setWakeAwake(false);
-              onCommandRef.current(trailingCommand);
-            } else {
+          if (wakeMatch) {
+            if (!wakeAwakeRef.current) {
               wakeAwakeRef.current = true;
               setWakeAwake(true);
+            }
+            if (result.isFinal) {
+              const trailingCommand = (wakeMatch[1] || "").trim();
+              if (trailingCommand.length >= 2) {
+                wakeAwakeRef.current = false;
+                setWakeAwake(false);
+                setInterimTranscript("");
+                onCommandRef.current(trailingCommand);
+              }
+            } else {
+              const trailing = (wakeMatch[1] || "").trim();
+              if (trailing) setInterimTranscript(trailing);
             }
             return;
           }
 
-          if (wakeAwakeRef.current && result.isFinal && text.length >= 2) {
-            wakeAwakeRef.current = false;
-            setWakeAwake(false);
-            onCommandRef.current(text);
+          if (wakeAwakeRef.current) {
+            if (!result.isFinal) {
+              setInterimTranscript(text);
+            } else if (text.length >= 2) {
+              wakeAwakeRef.current = false;
+              setWakeAwake(false);
+              setInterimTranscript("");
+              onCommandRef.current(text);
+            }
           }
         }
       };
@@ -481,15 +550,14 @@ export function useUltronVoice({
           !isMeetingRef.current &&
           !isSpeakingRef.current
         ) {
-          setTimeout(startWakeLoop, 400);
+          restartTimer = setTimeout(startWakeLoop, 350);
         }
       };
 
       try {
         rec.start();
       } catch {
-        // Retry slightly later
-        setTimeout(startWakeLoop, 800);
+        restartTimer = setTimeout(startWakeLoop, 800);
       }
     };
 
@@ -497,10 +565,11 @@ export function useUltronVoice({
 
     return () => {
       cancelled = true;
+      if (restartTimer) clearTimeout(restartTimer);
       try {
-        wakeRecRef.current?.stop();
+        wakeRecRef.current?.abort();
       } catch {
-        // Ignore
+        // ignore
       }
       wakeRecRef.current = null;
     };
@@ -518,14 +587,15 @@ export function useUltronVoice({
     stopSpeaking();
     stopListening();
     try {
-      wakeRecRef.current?.stop();
+      wakeRecRef.current?.abort();
     } catch {
-      // Ignore
+      // ignore
     }
 
     setMeetingTranscript("");
     isMeetingRef.current = true;
     setIsMeetingRecording(true);
+    void startMicMeter();
 
     const launchMeetingRec = () => {
       if (!isMeetingRef.current) return;
@@ -562,6 +632,8 @@ export function useUltronVoice({
           setVoiceError("Microphone permission denied.");
           isMeetingRef.current = false;
           setIsMeetingRecording(false);
+          stopMicMeter();
+          stopMeter();
         }
       };
 
@@ -574,24 +646,33 @@ export function useUltronVoice({
       try {
         rec.start();
       } catch {
-        // Ignore
+        // ignore
       }
     };
 
     launchMeetingRec();
-  }, [speechLang, stopListening, stopSpeaking]);
+  }, [speechLang, startMicMeter, stopListening, stopMeter, stopMicMeter, stopSpeaking]);
 
   const stopMeetingMode = useCallback(() => {
     isMeetingRef.current = false;
     setIsMeetingRecording(false);
     setInterimTranscript("");
+    stopMicMeter();
+    stopMeter();
     try {
       meetingRecRef.current?.stop();
     } catch {
-      // Ignore
+      // ignore
     }
     meetingRecRef.current = null;
-  }, []);
+  }, [stopMeter, stopMicMeter]);
+
+  useEffect(() => {
+    return () => {
+      stopMicMeter();
+      stopMeter();
+    };
+  }, [stopMeter, stopMicMeter]);
 
   return {
     speechSupported,

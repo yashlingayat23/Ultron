@@ -14,9 +14,9 @@
   --color-foreground: var(--text-primary);
   --color-ultron-red: var(--ultron-red);
   --color-ultron-cyan: var(--ultron-cyan);
-  --font-display: "Orbitron", "Bahnschrift", "Segoe UI", system-ui, sans-serif;
-  --font-sans: "Space Grotesk", "Inter", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Space Grotesk Variable", "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 html,
@@ -27,108 +27,49 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Subtle tactical grid backdrop */
 .ultron-grid-bg {
   background-color: #030306;
   background-image:
-    radial-gradient(circle at 50% 24%, rgba(255, 48, 70, 0.14), transparent 52%),
-    radial-gradient(circle at 82% 14%, rgba(0, 229, 255, 0.08), transparent 42%),
-    linear-gradient(rgba(255, 255, 255, 0.024) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+    radial-gradient(circle at 24% 38%, rgba(255, 48, 70, 0.14), transparent 46%),
+    radial-gradient(circle at 80% 18%, rgba(0, 229, 255, 0.08), transparent 42%),
+    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
 }
 
 .hud-panel {
   background: linear-gradient(
     180deg,
-    rgba(17, 17, 25, 0.88) 0%,
-    rgba(9, 9, 14, 0.92) 100%
+    rgba(16, 17, 25, 0.9) 0%,
+    rgba(9, 10, 15, 0.94) 100%
   );
   border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow:
-    0 0 0 1px rgba(255, 48, 70, 0.06),
-    0 18px 40px rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(14px);
+    0 0 0 1px rgba(255, 48, 70, 0.05),
+    0 20px 44px rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(16px);
 }
 
 .hud-panel-cyan {
-  border-color: rgba(0, 229, 255, 0.25);
+  border-color: rgba(0, 229, 255, 0.24);
   box-shadow:
-    0 0 24px rgba(0, 229, 255, 0.08),
-    inset 0 0 20px rgba(0, 229, 255, 0.03);
+    0 0 28px rgba(0, 229, 255, 0.08),
+    inset 0 0 24px rgba(0, 229, 255, 0.03);
 }
 
 .hud-panel-red {
-  border-color: rgba(255, 48, 70, 0.32);
+  border-color: rgba(255, 48, 70, 0.28);
   box-shadow:
-    0 0 26px rgba(255, 48, 70, 0.12),
-    inset 0 0 20px rgba(255, 48, 70, 0.04);
+    0 0 32px rgba(255, 48, 70, 0.12),
+    inset 0 0 24px rgba(255, 48, 70, 0.04);
 }
 
 .glow-red-text {
-  text-shadow: 0 0 14px rgba(255, 48, 70, 0.65);
+  text-shadow: 0 0 14px rgba(255, 48, 70, 0.6);
 }
 
 .glow-cyan-text {
   text-shadow: 0 0 12px rgba(0, 229, 255, 0.55);
-}
-
-@keyframes spinSlow {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes spinReverse {
-  from {
-    transform: rotate(360deg);
-  }
-  to {
-    transform: rotate(0deg);
-  }
-}
-
-@keyframes coreBreathe {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.86;
-  }
-  50% {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-}
-
-@keyframes coreListenPulse {
-  0%,
-  100% {
-    transform: scale(0.98);
-    box-shadow: 0 0 28px rgba(255, 48, 70, 0.65), 0 0 70px rgba(255, 48, 70, 0.35);
-  }
-  50% {
-    transform: scale(1.1);
-    box-shadow: 0 0 46px rgba(255, 48, 70, 0.95), 0 0 105px rgba(0, 229, 255, 0.32);
-  }
-}
-
-.animate-spin-slow {
-  animation: spinSlow 24s linear infinite;
-}
-
-.animate-spin-reverse {
-  animation: spinReverse 16s linear infinite;
-}
-
-.animate-core-breathe {
-  animation: coreBreathe 3.4s ease-in-out infinite;
-}
-
-.animate-core-listen {
-  animation: coreListenPulse 1.15s ease-in-out infinite;
 }
 
 /* Custom thin dark scrollbar */
