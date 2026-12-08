@@ -74,7 +74,7 @@ export async function pingDesktopAgent(
   try {
     const res = await fetch(`${settings.url}/health`, {
       headers: settings.token ? { "X-Ultron-Token": settings.token } : {},
-      signal: AbortSignal.timeout(1500),
+      signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return { online: false, paired: false };
     const data = (await res.json()) as { paired?: boolean; platform?: string };
@@ -95,7 +95,7 @@ export async function autoPairDesktopAgent(
   try {
     const res = await fetch(`${url}/pair`, {
       method: "POST",
-      signal: AbortSignal.timeout(1500),
+      signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return { online: true, paired: false };
     const data = (await res.json()) as { ok?: boolean; token?: string; platform?: string };
@@ -149,14 +149,22 @@ export async function runDesktopAction(
     }
   }
 
+  const isRemoteHttps =
+    typeof window !== "undefined" &&
+    window.location.protocol === "https:" &&
+    settings.url.startsWith("http://");
+
+  const offlineHint = isRemoteHttps
+    ? "Can't reach the laptop agent from this HTTPS page. Make sure `npm run agent:install` ran, then allow 'Local network access' in your browser's site permissions (icon left of URL) or lower Brave Shields."
+    : "I can't reach your laptop agent, Boss. Run `npm run agent:install` once so it stays active automatically.";
+
   if (!settings.token) {
     const fallback = tryBrowserFallback(action);
     if (fallback) return fallback;
     return {
       ok: false,
       action,
-      message:
-        "Desktop agent isn't running on this laptop yet, Boss. Run `npm run agent:install` once so it auto-starts on boot.",
+      message: offlineHint,
     };
   }
 
@@ -191,8 +199,7 @@ export async function runDesktopAction(
     return {
       ok: false,
       action,
-      message:
-        "I can't reach your laptop agent, Boss. Run `npm run agent:install` once so it stays active automatically.",
+      message: offlineHint,
     };
   }
 }

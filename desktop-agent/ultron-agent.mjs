@@ -273,6 +273,7 @@ function send(res, status, body, origin) {
   const headers = {
     "Content-Type": "application/json",
     "Cache-Control": "no-store",
+    "Access-Control-Allow-Private-Network": "true",
   };
   if (origin && isAllowedOrigin(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
