@@ -32,6 +32,8 @@ interface SpeechRecognitionLike extends EventTarget {
   start: () => void;
   stop: () => void;
   abort: () => void;
+  onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
   onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
   onend: (() => void) | null;
@@ -168,36 +170,11 @@ export function useUltronVoice({
     rafRef.current = requestAnimationFrame(tick);
   }, []);
 
+  // Do not open a concurrent getUserMedia stream during SpeechRecognition:
+  // Android Chrome & many Windows drivers give SpeechRecognition silence if two audio captures compete.
   const startMicMeter = useCallback(async () => {
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      return;
-    }
-    try {
-      stopMicMeter();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      micStreamRef.current = stream;
-      if (!audioCtxRef.current) {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        audioCtxRef.current = new AudioCtx();
-      }
-      if (audioCtxRef.current.state === "suspended") {
-        await audioCtxRef.current.resume().catch(() => undefined);
-      }
-      const source = audioCtxRef.current.createMediaStreamSource(stream);
-      const analyser = audioCtxRef.current.createAnalyser();
-      analyser.fftSize = 128;
-      source.connect(analyser);
-      micSourceRef.current = source;
-      micAnalyserRef.current = analyser;
-      startAnalyserMeter(analyser);
-    } catch {
-      // SpeechRecognition may still work without separate Web Audio metering
-    }
-  }, [startAnalyserMeter, stopMicMeter]);
+    return;
+  }, []);
 
   const stopSpeaking = useCallback(() => {
     if (audioElRef.current) {
@@ -440,15 +417,16 @@ export function useUltronVoice({
     rec.continuous = false;
     rec.interimResults = true;
     activeRecRef.current = rec;
-    isListeningRef.current = true;
     submittedForTurnRef.current = false;
-    setIsListening(true);
     setInterimTranscript("");
-
-    void startMicMeter();
 
     let finalBuffer = "";
     let latestTranscript = "";
+
+    rec.onstart = () => {
+      isListeningRef.current = true;
+      setIsListening(true);
+    };
 
     rec.onresult = (event) => {
       let interim = "";
@@ -463,9 +441,16 @@ export function useUltronVoice({
       }
       latestTranscript = (finalBuffer + interim).trim();
       setInterimTranscript(latestTranscript);
+      if (latestTranscript) {
+        setAudioLevel(0.45);
+      }
     };
 
     rec.onerror = (event) => {
+      if (event.error === "language-not-supported" && rec.lang !== "en-US") {
+        rec.lang = "en-US";
+        return;
+      }
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         setVoiceError(
           "Microphone permission blocked. Allow mic access in browser site settings and retry."
@@ -496,6 +481,8 @@ export function useUltronVoice({
 
     try {
       rec.start();
+      isListeningRef.current = true;
+      setIsListening(true);
     } catch {
       stopMicMeter();
       stopMeter();
@@ -503,7 +490,7 @@ export function useUltronVoice({
       setIsListening(false);
       setVoiceError("Could not start microphone. Tap again to retry.");
     }
-  }, [alwaysListen, speechLang, startMicMeter, stopMeter, stopMicMeter, stopSpeaking]);
+  }, [alwaysListen, speechLang, stopMeter, stopMicMeter, stopSpeaking]);
 
   // Hands-free Always-Listening continuous loop (no wake phrase required)
   useEffect(() => {
@@ -533,6 +520,10 @@ export function useUltronVoice({
 
     let cancelled = false;
     let restartTimer: ReturnType<typeof setTimeout> | null = null;
+    let activeLang: string = speechLang;
+    const isAndroidOrMobile =
+      typeof navigator !== "undefined" &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 
     const startContinuous = () => {
       if (
@@ -547,13 +538,20 @@ export function useUltronVoice({
       }
 
       const rec = new Ctor();
-      rec.lang = speechLang;
-      rec.continuous = true;
+      rec.lang = activeLang;
+      // On Android Chrome, continuous=true frequently stalls after one phrase or drops audio;
+      // continuous=false with clean auto-restart on onend is rock-solid on mobile.
+      rec.continuous = !isAndroidOrMobile;
       rec.interimResults = true;
       continuousRecRef.current = rec;
-      isListeningRef.current = true;
-      setIsListening(true);
-      void startMicMeter();
+
+      let latestInterim = "";
+      let committed = false;
+
+      rec.onstart = () => {
+        isListeningRef.current = true;
+        setIsListening(true);
+      };
 
       rec.onresult = (event) => {
         let interim = "";
@@ -561,9 +559,10 @@ export function useUltronVoice({
           const result = event.results[i];
           const text = (result[0]?.transcript || "").trim();
           if (result.isFinal) {
+            latestInterim = "";
             setInterimTranscript("");
-            if (text.length >= 2) {
-              // Pause recognition immediately so Ultron won't hear itself or double-fire
+            if (text.length >= 2 && !committed) {
+              committed = true;
               try {
                 rec.abort();
               } catch {
@@ -576,23 +575,45 @@ export function useUltronVoice({
             interim += `${text} `;
           }
         }
-        if (interim.trim()) {
-          setInterimTranscript(interim.trim());
+        const cleaned = interim.trim();
+        if (cleaned) {
+          latestInterim = cleaned;
+          setInterimTranscript(cleaned);
+          setAudioLevel(0.42);
         }
       };
 
       rec.onerror = (event) => {
+        if (event.error === "language-not-supported" && activeLang !== "en-US") {
+          activeLang = "en-US";
+          return;
+        }
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
           setVoiceError(
             "Microphone permission blocked. Allow mic access in browser site settings."
           );
           setMicArmed(false);
           cancelled = true;
+        } else if (event.error === "audio-capture") {
+          setVoiceError("No working microphone detected (or another app is holding the mic).");
+          setMicArmed(false);
+          cancelled = true;
+        } else if (event.error === "network") {
+          setVoiceError("Speech recognition network error. Retrying...");
         }
       };
 
       rec.onend = () => {
         setInterimTranscript("");
+        setAudioLevel(0);
+
+        // If recognition ended with pending interim speech (common on mobile) and didn't commit yet
+        if (!committed && latestInterim.length >= 2 && !cancelled) {
+          committed = true;
+          onCommandRef.current(latestInterim);
+          return;
+        }
+
         if (
           !cancelled &&
           alwaysListenRef.current &&
@@ -601,7 +622,7 @@ export function useUltronVoice({
           !isSpeakingRef.current &&
           !isBusyRef.current
         ) {
-          restartTimer = setTimeout(startContinuous, 300);
+          restartTimer = setTimeout(startContinuous, isAndroidOrMobile ? 220 : 300);
         } else {
           isListeningRef.current = false;
           setIsListening(false);
