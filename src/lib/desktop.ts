@@ -100,13 +100,27 @@ export async function pingDesktopAgent(
   }
 }
 
+export function isMobileBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
+function isLoopbackUrl(url: string): boolean {
+  return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(url);
+}
+
 export async function autoPairDesktopAgent(
   url = getDesktopLink().url
 ): Promise<{ online: boolean; paired: boolean; platform?: string }> {
   const current = getDesktopLink();
-  const candidates = Array.from(
-    new Set([normalizeAgentUrl(url), DEFAULT_AGENT_URL])
-  );
+  const normalized = normalizeAgentUrl(url);
+
+  // On a phone, 127.0.0.1 points to the phone itself, not the laptop
+  if (isMobileBrowser() && isLoopbackUrl(normalized)) {
+    return { online: false, paired: false };
+  }
+
+  const candidates = Array.from(new Set([normalized, DEFAULT_AGENT_URL]));
 
   for (const targetUrl of candidates) {
     const status = await pingDesktopAgent({ url: targetUrl, token: current.token });
@@ -163,6 +177,13 @@ function tryBrowserFallback(action: DesktopAction): DesktopActionResult | null {
         : `https://${action.url}`
       : "https://www.google.com";
     msg = "Opened a new browser tab.";
+  } else if (
+    isMobileBrowser() &&
+    action.type === "open_app" &&
+    action.app === "chrome"
+  ) {
+    targetUrl = "https://www.google.com";
+    msg = "Opened a new Chrome tab on mobile.";
   }
 
   if (!targetUrl) return null;
@@ -174,6 +195,20 @@ export async function runDesktopAction(
   action: DesktopAction
 ): Promise<DesktopActionResult> {
   let settings = getDesktopLink();
+
+  const onMobileLoopback = isMobileBrowser() && isLoopbackUrl(settings.url);
+
+  if (onMobileLoopback) {
+    const fallback = tryBrowserFallback(action);
+    if (fallback) return fallback;
+    return {
+      ok: false,
+      action,
+      message: `You're on mobile, Boss — desktop actions (${describeDesktopAction(
+        action
+      )}) only run on your Windows laptop unless you add a remote tunnel URL in Link Laptop.`,
+    };
+  }
 
   if (!settings.token) {
     const paired = await autoPairDesktopAgent(settings.url);
