@@ -4,6 +4,7 @@ import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 import { HudShell } from "@/components/HudShell";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 export const metadata: Metadata = {
   title: "ULTRON // Personal Voice AI",
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className="h-full antialiased dark">
       <body className="min-h-full font-sans bg-[#030306] text-[#f4f5f8]">
         <HudShell>{children}</HudShell>
+        <SpeedInsights />
       </body>
     </html>
   );
