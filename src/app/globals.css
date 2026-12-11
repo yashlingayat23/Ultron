@@ -1,12 +1,41 @@
 @import "tailwindcss";
 
 :root {
-  --bg-void: #030306;
-  --bg-panel: rgba(12, 12, 18, 0.85);
-  --ultron-red: #ff3046;
-  --ultron-cyan: #00e5ff;
-  --text-primary: #f4f5f8;
-  --text-muted: #8b93a7;
+  /* Base surfaces — deep charcoal with subtle warm tint */
+  --bg-void: #07070a;
+  --bg-surface-1: #0c0c10;
+  --bg-surface-2: #121217;
+  --bg-surface-3: #18181f;
+  --bg-panel: rgba(14, 14, 19, 0.88);
+
+  /* Primary identity — crimson / scarlet */
+  --ultron-red: #ff2a3d;
+  --ultron-red-deep: #8a0f1c;
+  --ultron-red-soft: rgba(255, 42, 61, 0.14);
+  --ultron-red-border: rgba(255, 42, 61, 0.34);
+  --ultron-red-glow: rgba(255, 42, 61, 0.22);
+
+  /* Secondary sparse status accent (dots / linked states only) */
+  --ultron-cyan: #22d3ee;
+  --status-online: #34d399;
+  --status-amber: #f59e0b;
+
+  /* Typography colors (WCAG AA+) */
+  --text-primary: #f2f1f4;
+  --text-secondary: #b2aeb8;
+  --text-muted: #8a8694;
+
+  /* Radii & borders */
+  --border-subtle: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --radius-panel: 1.5rem;
+  --radius-control: 0.875rem;
+  --radius-pill: 9999px;
+
+  /* Motion timings */
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 160ms;
+  --dur-med: 260ms;
 }
 
 @theme inline {
@@ -21,55 +50,110 @@
 
 html,
 body {
-  background-color: #030306;
-  color: #f4f5f8;
+  background-color: var(--bg-void);
+  color: var(--text-primary);
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Layered atmospheric command-center backdrop (pointer-events: none via pseudo/container) */
 .ultron-grid-bg {
-  background-color: #030306;
+  position: relative;
+  background-color: var(--bg-void);
   background-image:
-    radial-gradient(circle at 24% 38%, rgba(255, 48, 70, 0.14), transparent 46%),
-    radial-gradient(circle at 80% 18%, rgba(0, 229, 255, 0.08), transparent 42%),
+    radial-gradient(ellipse 60% 52% at 24% 42%, rgba(255, 42, 61, 0.13), transparent 70%),
+    radial-gradient(ellipse 42% 36% at 88% 12%, rgba(138, 15, 28, 0.12), transparent 70%),
+    radial-gradient(circle at 50% 50%, transparent 52%, rgba(0, 0, 0, 0.58) 100%),
     linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 48px 48px, 48px 48px;
 }
 
+.ultron-scanlines {
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.014) 0px,
+    rgba(255, 255, 255, 0.014) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+/* Unified layered glass panels */
 .hud-panel {
   background: linear-gradient(
     180deg,
-    rgba(16, 17, 25, 0.9) 0%,
-    rgba(9, 10, 15, 0.94) 100%
+    rgba(18, 18, 24, 0.92) 0%,
+    rgba(10, 10, 14, 0.96) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--border-subtle);
   box-shadow:
-    0 0 0 1px rgba(255, 48, 70, 0.05),
-    0 20px 44px rgba(0, 0, 0, 0.68);
-  backdrop-filter: blur(16px);
-}
-
-.hud-panel-cyan {
-  border-color: rgba(0, 229, 255, 0.24);
-  box-shadow:
-    0 0 28px rgba(0, 229, 255, 0.08),
-    inset 0 0 24px rgba(0, 229, 255, 0.03);
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 18px 42px rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(12px);
 }
 
 .hud-panel-red {
-  border-color: rgba(255, 48, 70, 0.28);
+  border-color: var(--ultron-red-border);
   box-shadow:
-    0 0 32px rgba(255, 48, 70, 0.12),
-    inset 0 0 24px rgba(255, 48, 70, 0.04);
+    inset 0 1px 0 rgba(255, 42, 61, 0.12),
+    inset 0 0 28px rgba(255, 42, 61, 0.045),
+    0 20px 48px rgba(0, 0, 0, 0.7);
+}
+
+.hud-panel-cyan {
+  border-color: rgba(255, 42, 61, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 20px 44px rgba(0, 0, 0, 0.68);
 }
 
 .glow-red-text {
-  text-shadow: 0 0 14px rgba(255, 48, 70, 0.6);
+  text-shadow: 0 0 14px rgba(255, 42, 61, 0.45);
 }
 
-.glow-cyan-text {
-  text-shadow: 0 0 12px rgba(0, 229, 255, 0.55);
+/* Accessible focus ring utility */
+.hud-focus:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--ultron-red);
+  outline-offset: 2px;
+}
+
+/* Gentle 2.8s pulse for active listening (never flashing/strobing) */
+@keyframes ultronBreath {
+  0%,
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes msgRise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-ultron-breath {
+  animation: ultronBreath 2.8s var(--ease-ui) infinite;
+}
+
+.animate-msg-rise {
+  animation: msgRise 220ms var(--ease-ui) both;
 }
 
 /* Custom thin dark scrollbar */
@@ -83,10 +167,27 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 48, 70, 0.35);
+  background: rgba(255, 42, 61, 0.35);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 48, 70, 0.65);
+  background: rgba(255, 42, 61, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ultron-breath,
+  .animate-msg-rise,
+  .animate-pulse,
+  .animate-ping {
+    animation: none !important;
+  }
+
+  .ultron-scanlines {
+    display: none;
+  }
+
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }

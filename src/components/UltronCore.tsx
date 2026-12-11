@@ -9,18 +9,43 @@ interface UltronCoreProps {
   onClick?: () => void;
 }
 
-const STATE_LABELS: Record<CoreState, { title: string; subtitle: string }> = {
-  idle: { title: "STANDBY", subtitle: "Tap the Core to open always-on mic" },
-  listening: { title: "ALWAYS LISTENING", subtitle: "Speak anytime — no wake phrase needed" },
-  thinking: { title: "PROCESSING", subtitle: "Synthesizing neural response" },
-  speaking: { title: "TRANSMITTING", subtitle: "Ultron audio stream active" },
-  meeting: { title: "MEETING MODE", subtitle: "Capturing live room audio" },
+const STATE_LABELS: Record<
+  CoreState,
+  { title: string; subtitle: string; dotClass: string }
+> = {
+  idle: {
+    title: "STANDBY",
+    subtitle: "Tap the Core to open always-on mic",
+    dotClass: "bg-[#8a8694]",
+  },
+  listening: {
+    title: "ALWAYS LISTENING",
+    subtitle: "Speak anytime — no wake phrase needed",
+    dotClass: "bg-[#ff2a3d] shadow-[0_0_8px_rgba(255,42,61,0.75)]",
+  },
+  thinking: {
+    title: "PROCESSING",
+    subtitle: "Synthesizing neural response",
+    dotClass: "bg-[#f59e0b] shadow-[0_0_8px_rgba(245,158,11,0.7)]",
+  },
+  speaking: {
+    title: "TRANSMITTING",
+    subtitle: "Ultron audio stream active",
+    dotClass: "bg-[#ff5c6c] shadow-[0_0_10px_rgba(255,92,108,0.85)]",
+  },
+  meeting: {
+    title: "MEETING MODE",
+    subtitle: "Capturing live room audio",
+    dotClass: "bg-[#ff2a3d] shadow-[0_0_8px_rgba(255,42,61,0.75)]",
+  },
 };
 
 interface Point3D {
   x: number;
   y: number;
   z: number;
+  spark: boolean;
+  sizeBias: number;
 }
 
 interface OrbitParticle {
@@ -30,13 +55,14 @@ interface OrbitParticle {
   tiltX: number;
   tiltZ: number;
   size: number;
-  isCyan: boolean;
+  brightness: number;
+  spark: boolean;
+  accentCyan: boolean;
 }
 
 interface Shockwave {
   radius: number;
   alpha: number;
-  isCyan: boolean;
 }
 
 function buildFibonacciSphere(count: number): Point3D[] {
@@ -50,6 +76,8 @@ function buildFibonacciSphere(count: number): Point3D[] {
       x: Math.cos(theta) * radius,
       y,
       z: Math.sin(theta) * radius,
+      spark: i % 13 === 0,
+      sizeBias: 0.8 + ((i * 7) % 5) * 0.14,
     });
   }
   return pts;
@@ -59,21 +87,21 @@ function buildOrbitParticles(count: number): OrbitParticle[] {
   const list: OrbitParticle[] = [];
   for (let i = 0; i < count; i++) {
     const seed = (i * 1.61803398875) % 1;
+    const spark = i % 9 === 0;
     list.push({
-      radius: 108 + (i % 7) * 7,
+      radius: 106 + (i % 8) * 6.5,
       angle: (i / count) * Math.PI * 2,
-      speed: (0.012 + seed * 0.022) * (i % 2 === 0 ? 1 : -1),
-      tiltX: ((i % 5) - 2) * 0.42,
+      speed: (0.008 + seed * 0.015) * (i % 2 === 0 ? 1 : -1),
+      tiltX: ((i % 5) - 2) * 0.38,
       tiltZ: seed * Math.PI,
-      size: 1.2 + (i % 3) * 0.55,
-      isCyan: i % 3 === 0,
+      size: spark ? 2.3 : 1.05 + (i % 3) * 0.42,
+      brightness: spark ? 1 : 0.52 + seed * 0.38,
+      spark,
+      accentCyan: i % 19 === 0, // Sparse telemetry accent (<6%)
     });
   }
   return list;
 }
-
-const SPHERE_POINTS = buildFibonacciSphere(128);
-const ORBIT_PARTICLES = buildOrbitParticles(42);
 
 export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -95,15 +123,30 @@ export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reducedMotion = motionQuery.matches;
+
+    const isLowPower =
+      window.innerWidth < 640 ||
+      (typeof navigator.hardwareConcurrency === "number" &&
+        navigator.hardwareConcurrency <= 4);
+
+    const spherePoints = buildFibonacciSphere(isLowPower ? 88 : 156);
+    const orbitParticles = buildOrbitParticles(isLowPower ? 28 : 52);
+
     let rafId = 0;
     let rotY = 0;
-    let rotX = 0.25;
+    let rotX = 0.24;
     let phase = 0;
     let smoothLevel = 0;
     let lastWaveTime = 0;
+    let lastFrameTime = performance.now();
     const shockwaves: Shockwave[] = [];
 
-    const render = (now: number) => {
+    const drawFrame = (now: number, stepMotion: boolean) => {
+      const dt = Math.min(2.2, Math.max(0.4, (now - lastFrameTime) / 16.667));
+      lastFrameTime = now;
+
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const size = 340;
       if (canvas.width !== size * dpr) {
@@ -119,96 +162,117 @@ export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
 
       const targetLevel =
         currentState === "speaking"
-          ? Math.max(levelRef.current, 0.3 + Math.abs(Math.sin(phase * 3.1)) * 0.42)
+          ? Math.max(levelRef.current, reducedMotion ? 0.35 : 0.26 + Math.abs(Math.sin(phase * 2.6)) * 0.38)
           : currentState === "listening" || currentState === "meeting"
-          ? Math.max(levelRef.current, 0.18 + Math.abs(Math.sin(phase * 2.2)) * 0.24)
+          ? Math.max(levelRef.current, reducedMotion ? 0.2 : 0.14 + Math.abs(Math.sin(phase * 1.8)) * 0.2)
           : currentState === "thinking"
-          ? 0.32
-          : 0.06;
+          ? 0.28
+          : 0.05;
 
-      smoothLevel += (targetLevel - smoothLevel) * 0.18;
+      smoothLevel += (targetLevel - smoothLevel) * (reducedMotion ? 0.12 : 0.16);
 
-      const speed =
-        currentState === "thinking"
-          ? 0.032
-          : currentState === "speaking"
-          ? 0.024
-          : currentState === "listening" || currentState === "meeting"
-          ? 0.017
-          : 0.0065;
+      if (stepMotion && !reducedMotion) {
+        const speed =
+          currentState === "thinking"
+            ? 0.022
+            : currentState === "speaking"
+            ? 0.018
+            : currentState === "listening" || currentState === "meeting"
+            ? 0.012
+            : 0.0045;
 
-      rotY += speed + (pointerRef.current.active ? pointerRef.current.x * 0.018 : 0);
-      const targetRotX =
-        0.26 +
-        Math.sin(phase * 0.45) * 0.16 +
-        (pointerRef.current.active ? pointerRef.current.y * 0.35 : 0);
-      rotX += (targetRotX - rotX) * 0.08;
-      phase += 0.055;
+        rotY += (speed + (pointerRef.current.active ? pointerRef.current.x * 0.012 : 0)) * dt;
+        const targetRotX =
+          0.24 +
+          Math.sin(phase * 0.4) * 0.14 +
+          (pointerRef.current.active ? pointerRef.current.y * 0.3 : 0);
+        rotX += (targetRotX - rotX) * 0.07;
+        phase += 0.042 * dt;
 
-      // Trigger expanding energy shockwaves on voice peaks or thinking pulses
-      const waveInterval =
-        currentState === "speaking"
-          ? 420
-          : currentState === "listening" || currentState === "meeting"
-          ? 680
-          : currentState === "thinking"
-          ? 520
-          : 2200;
+        // Restrained shockwave pulses (<= 1.6 cycles/sec, never flashing)
+        const waveInterval =
+          currentState === "speaking"
+            ? 750
+            : currentState === "listening" || currentState === "meeting"
+            ? 1100
+            : currentState === "thinking"
+            ? 850
+            : 2800;
 
-      if (now - lastWaveTime > waveInterval) {
-        lastWaveTime = now;
-        shockwaves.push({
-          radius: 56,
-          alpha: currentState === "idle" ? 0.28 : 0.65,
-          isCyan: currentState === "thinking" || shockwaves.length % 3 === 0,
-        });
+        if (now - lastWaveTime > waveInterval) {
+          lastWaveTime = now;
+          shockwaves.push({
+            radius: 56,
+            alpha: currentState === "idle" ? 0.18 : 0.42,
+          });
+        }
       }
 
-      // 1. Ambient volumetric plasma glow
-      const baseRadius = 82 + smoothLevel * 15;
-      const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, baseRadius * 1.75);
-      if (currentState === "thinking") {
-        glow.addColorStop(0, "rgba(230, 252, 255, 0.9)");
-        glow.addColorStop(0.24, "rgba(0, 229, 255, 0.7)");
-        glow.addColorStop(0.56, "rgba(255, 48, 70, 0.26)");
-        glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-      } else {
-        glow.addColorStop(0, "rgba(255, 232, 238, 0.95)");
-        glow.addColorStop(0.22, "rgba(255, 48, 70, 0.78)");
-        glow.addColorStop(0.56, "rgba(255, 18, 52, 0.24)");
-        glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-      }
+      // 1. Volumetric crimson/scarlet plasma core with restrained outer halo
+      const breath = reducedMotion ? 0 : Math.sin(phase * 0.9) * 2.2;
+      const baseRadius = 82 + smoothLevel * 14 + breath;
+
+      const outerHalo = ctx.createRadialGradient(
+        cx,
+        cy,
+        baseRadius * 0.3,
+        cx,
+        cy,
+        baseRadius * 1.72
+      );
+      outerHalo.addColorStop(0, "rgba(255, 224, 230, 0.92)");
+      outerHalo.addColorStop(0.18, "rgba(255, 42, 61, 0.72)");
+      outerHalo.addColorStop(0.45, "rgba(138, 15, 28, 0.32)");
+      outerHalo.addColorStop(0.76, "rgba(138, 15, 28, 0.08)");
+      outerHalo.addColorStop(1, "rgba(7, 7, 10, 0)");
+
       ctx.beginPath();
-      ctx.arc(cx, cy, baseRadius * 1.75, 0, Math.PI * 2);
-      ctx.fillStyle = glow;
+      ctx.arc(cx, cy, baseRadius * 1.72, 0, Math.PI * 2);
+      ctx.fillStyle = outerHalo;
       ctx.fill();
 
-      // 2. Expanding radial shockwave rings
+      // Hot inner core sphere
+      const coreGlow = ctx.createRadialGradient(
+        cx,
+        cy,
+        2,
+        cx,
+        cy,
+        26 + smoothLevel * 8
+      );
+      coreGlow.addColorStop(0, "rgba(255, 240, 244, 0.95)");
+      coreGlow.addColorStop(0.45, "rgba(255, 72, 92, 0.65)");
+      coreGlow.addColorStop(1, "rgba(255, 42, 61, 0)");
+      ctx.beginPath();
+      ctx.arc(cx, cy, 26 + smoothLevel * 8, 0, Math.PI * 2);
+      ctx.fillStyle = coreGlow;
+      ctx.fill();
+
+      // 2. Smooth expanding radial shockwave rings
       for (let i = shockwaves.length - 1; i >= 0; i--) {
         const w = shockwaves[i];
-        w.radius += 1.45 + smoothLevel * 1.6;
-        w.alpha *= 0.962;
-        if (w.alpha < 0.02 || w.radius > 165) {
+        w.radius += (1.15 + smoothLevel * 1.2) * dt;
+        w.alpha *= 0.965;
+        if (w.alpha < 0.02 || w.radius > 164) {
           shockwaves.splice(i, 1);
           continue;
         }
         ctx.beginPath();
         ctx.arc(cx, cy, w.radius, 0, Math.PI * 2);
-        ctx.strokeStyle = w.isCyan
-          ? `rgba(0, 229, 255, ${w.alpha})`
-          : `rgba(255, 48, 70, ${w.alpha})`;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = `rgba(255, 42, 61, ${w.alpha})`;
+        ctx.lineWidth = 1.25;
         ctx.stroke();
       }
 
-      // 3. Dual tilted 3D orbital gyroscope rings
+      // 3. Restrained 3D orbital rings
+      const ringBoost = 1 + smoothLevel * 0.45;
       const drawOrbitRing = (
         radius: number,
         tiltX: number,
         tiltZ: number,
         color: string,
         dash: number[],
-        width = 1.4
+        width = 1.3
       ) => {
         ctx.save();
         ctx.translate(cx, cy);
@@ -219,40 +283,42 @@ export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
         ctx.strokeStyle = color;
         ctx.lineWidth = width;
         ctx.setLineDash(dash);
-        ctx.lineDashOffset = -phase * 22;
+        ctx.lineDashOffset = -phase * 16;
         ctx.stroke();
         ctx.restore();
       };
 
       drawOrbitRing(
-        136 + smoothLevel * 10,
+        134 + smoothLevel * 8,
         1.1,
-        phase * 0.2,
-        "rgba(0, 229, 255, 0.42)",
-        [10, 10],
-        1.5
+        phase * 0.16,
+        `rgba(255, 42, 61, ${Math.min(0.65, 0.34 * ringBoost)})`,
+        [14, 10],
+        1.35
       );
       drawOrbitRing(
-        126 + smoothLevel * 8,
-        -1.06,
-        -phase * 0.26,
-        "rgba(255, 48, 70, 0.45)",
-        [16, 8],
-        1.5
+        124 + smoothLevel * 6,
+        -1.05,
+        -phase * 0.22,
+        `rgba(225, 29, 46, ${Math.min(0.55, 0.26 * ringBoost)})`,
+        [8, 12],
+        1.2
       );
       drawOrbitRing(
-        146 + smoothLevel * 12,
-        0.55,
-        phase * 0.11,
-        "rgba(255, 255, 255, 0.14)",
-        [2, 14],
-        1.1
+        144 + smoothLevel * 10,
+        0.58,
+        phase * 0.09,
+        "rgba(242, 241, 244, 0.11)",
+        [2, 16],
+        1
       );
 
-      // 4. Orbiting 3D micro-particles with motion trails
-      for (const p of ORBIT_PARTICLES) {
-        p.angle += p.speed * (1 + smoothLevel * 1.9);
-        const r = p.radius + smoothLevel * 12;
+      // 4. Orbiting 3D particles + bright sparks with trails
+      for (const p of orbitParticles) {
+        if (stepMotion && !reducedMotion) {
+          p.angle += p.speed * (1 + smoothLevel * 1.45) * dt;
+        }
+        const r = p.radius + smoothLevel * 10;
         const cosT = Math.cos(p.tiltX);
         const sinT = Math.sin(p.tiltX);
         const cosZ = Math.cos(p.tiltZ);
@@ -267,32 +333,38 @@ export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
           const scale = 340 / (340 - lz);
           const sx = cx + rx * scale;
           const sy = cy + ry * scale;
-          const depthAlpha = Math.max(0.15, Math.min(1, (lz + 140) / 260)) * alphaScale;
+          const depthAlpha =
+            Math.max(0.12, Math.min(1, (lz + 140) / 250)) * p.brightness * alphaScale;
           ctx.beginPath();
-          ctx.arc(sx, sy, p.size * scale * radScale, 0, Math.PI * 2);
-          ctx.fillStyle = p.isCyan
-            ? `rgba(0, 229, 255, ${depthAlpha})`
-            : `rgba(255, 65, 90, ${depthAlpha})`;
+          ctx.arc(sx, sy, Math.max(0.8, p.size * scale * radScale), 0, Math.PI * 2);
+          if (p.spark) {
+            ctx.fillStyle = p.accentCyan
+              ? `rgba(34, 211, 238, ${depthAlpha})`
+              : `rgba(255, 215, 222, ${depthAlpha})`;
+          } else {
+            ctx.fillStyle = `rgba(255, 52, 74, ${depthAlpha})`;
+          }
           ctx.fill();
         };
 
-        // Subtle trailing ghost + bright head
-        drawParticleAt(p.angle - p.speed * 3.5, 0.3, 0.72);
+        if (!reducedMotion) {
+          drawParticleAt(p.angle - p.speed * 3, 0.25, 0.7);
+        }
         drawParticleAt(p.angle, 0.92, 1);
       }
 
-      // 5. Project 3D Fibonacci sphere vertices with audio-reactive displacement
+      // 5. Project 3D Fibonacci sphere vertices with smooth audio displacement
       const cosY = Math.cos(rotY);
       const sinY = Math.sin(rotY);
       const cosX = Math.cos(rotX);
       const sinX = Math.sin(rotX);
       const fov = 340;
 
-      const projected = SPHERE_POINTS.map((p, idx) => {
-        const wave =
-          Math.sin(p.y * 4.8 + phase * 3.4) *
-          Math.cos(p.x * 3.8 - phase * 2.3);
-        const disp = 1 + wave * (0.045 + smoothLevel * 0.24);
+      const projected = spherePoints.map((p) => {
+        const wave = reducedMotion
+          ? 0
+          : Math.sin(p.y * 4.4 + phase * 2.8) * Math.cos(p.x * 3.6 - phase * 1.9);
+        const disp = 1 + wave * (0.035 + smoothLevel * 0.2);
         const px = p.x * disp;
         const py = p.y * disp;
         const pz = p.z * disp;
@@ -308,79 +380,124 @@ export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
           sy: cy + y2 * baseRadius * scale,
           z: z2,
           scale,
-          isCyan: idx % 4 === 0 || (currentState === "thinking" && idx % 2 === 0),
+          spark: p.spark,
+          sizeBias: p.sizeBias,
         };
       });
 
       // Geodesic wireframe edges on front hemisphere
-      ctx.lineWidth = 0.75;
+      ctx.lineWidth = 0.7;
       for (let i = 0; i < projected.length; i++) {
         const a = projected[i];
-        if (a.z < -0.25) continue;
+        if (a.z < -0.2) continue;
         for (let j = i + 1; j < projected.length; j++) {
           const b = projected[j];
-          if (b.z < -0.25) continue;
+          if (b.z < -0.2) continue;
           const dx = a.sx - b.sx;
           const dy = a.sy - b.sy;
           const distSq = dx * dx + dy * dy;
-          if (distSq < 880) {
+          if (distSq < 780) {
             const alpha =
-              (1 - distSq / 880) * (0.14 + ((a.z + b.z + 2) / 4) * 0.26);
+              (1 - distSq / 780) * (0.1 + ((a.z + b.z + 2) / 4) * 0.22);
             ctx.beginPath();
             ctx.moveTo(a.sx, a.sy);
             ctx.lineTo(b.sx, b.sy);
-            ctx.strokeStyle =
-              a.isCyan && b.isCyan
-                ? `rgba(0, 229, 255, ${alpha})`
-                : `rgba(255, 48, 70, ${alpha})`;
+            ctx.strokeStyle = `rgba(255, 42, 61, ${alpha})`;
             ctx.stroke();
           }
         }
       }
 
-      // Depth-sorted 3D nodes
+      // Depth-sorted 3D nodes (size + brightness attenuated by z-depth)
       projected.sort((a, b) => a.z - b.z);
       for (const p of projected) {
-        const depthAlpha = Math.max(0.15, Math.min(1, (p.z + 1.15) / 2));
-        const dotR = Math.max(1.1, (1.75 + smoothLevel * 1.45) * p.scale);
+        const depthAlpha = Math.max(0.14, Math.min(1, (p.z + 1.15) / 2));
+        const dotR = Math.max(
+          0.95,
+          (1.45 + smoothLevel * 1.15) * p.sizeBias * p.scale
+        );
         ctx.beginPath();
         ctx.arc(p.sx, p.sy, dotR, 0, Math.PI * 2);
-        ctx.fillStyle = p.isCyan
-          ? `rgba(0, 229, 255, ${depthAlpha * 0.92})`
-          : `rgba(255, 68, 92, ${depthAlpha * 0.96})`;
+        if (p.spark) {
+          ctx.fillStyle = `rgba(255, 224, 230, ${depthAlpha * 0.96})`;
+        } else {
+          ctx.fillStyle = `rgba(255, 48, 68, ${depthAlpha * 0.92})`;
+        }
         ctx.fill();
       }
 
-      // 6. Inner precision iris & counter-rotating arc reticle
+      // 6. Inner precision iris & subtle crimson/white arc reticle
       ctx.beginPath();
-      ctx.arc(cx, cy, 22 + smoothLevel * 5, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.78)";
-      ctx.lineWidth = 1.4;
+      ctx.arc(cx, cy, 21 + smoothLevel * 4.5, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255, 236, 240, 0.72)";
+      ctx.lineWidth = 1.25;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(cx, cy, 31 + smoothLevel * 6, phase * 1.4, phase * 1.4 + Math.PI * 0.55);
-      ctx.strokeStyle = "rgba(0, 229, 255, 0.85)";
-      ctx.lineWidth = 1.8;
+      ctx.arc(cx, cy, 30 + smoothLevel * 5.5, phase * 1.1, phase * 1.1 + Math.PI * 0.52);
+      ctx.strokeStyle = `rgba(255, 42, 61, ${Math.min(0.95, 0.58 * ringBoost)})`;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(
         cx,
         cy,
-        31 + smoothLevel * 6,
-        phase * 1.4 + Math.PI,
-        phase * 1.4 + Math.PI * 1.55
+        30 + smoothLevel * 5.5,
+        phase * 1.1 + Math.PI,
+        phase * 1.1 + Math.PI * 1.52
       );
-      ctx.strokeStyle = "rgba(0, 229, 255, 0.85)";
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = `rgba(255, 42, 61, ${Math.min(0.95, 0.58 * ringBoost)})`;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
-
-      rafId = requestAnimationFrame(render);
     };
 
-    rafId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(rafId);
+    const tick = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
+      drawFrame(now, true);
+      if (!reducedMotion) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    const handleVisibility = () => {
+      if (!document.hidden && !rafId && !reducedMotion) {
+        lastFrameTime = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const handleMotionChange = (e: MediaQueryListEvent) => {
+      reducedMotion = e.matches;
+      if (reducedMotion && rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+        drawFrame(performance.now(), false);
+      } else if (!reducedMotion && !rafId && !document.hidden) {
+        lastFrameTime = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    motionQuery.addEventListener("change", handleMotionChange);
+
+    if (reducedMotion) {
+      drawFrame(performance.now(), false);
+    } else {
+      rafId = requestAnimationFrame(tick);
+    }
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      motionQuery.removeEventListener("change", handleMotionChange);
+    };
   }, []);
 
   const meta = STATE_LABELS[state];
@@ -388,14 +505,15 @@ export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
   return (
     <div className="relative flex flex-col items-center justify-center select-none">
       <div
-        className={`pointer-events-none absolute h-72 w-72 rounded-full blur-3xl transition-all duration-500 ${
+        aria-hidden="true"
+        className={`pointer-events-none absolute h-64 w-64 rounded-full blur-3xl transition-opacity duration-500 ${
           state === "speaking"
-            ? "bg-[#ff3046]/38 scale-110"
+            ? "bg-[#ff2a3d]/30 opacity-100"
             : state === "listening" || state === "meeting"
-            ? "bg-[#ff3046]/30 scale-105"
+            ? "bg-[#ff2a3d]/24 opacity-95"
             : state === "thinking"
-            ? "bg-[#00e5ff]/25 scale-100"
-            : "bg-[#ff3046]/16 scale-95"
+            ? "bg-[#8a0f1c]/30 opacity-90"
+            : "bg-[#8a0f1c]/18 opacity-75"
         }`}
       />
 
@@ -414,30 +532,25 @@ export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
           pointerRef.current.active = false;
         }}
         aria-label={`Ultron 3D Core status: ${meta.title}`}
-        className="group relative flex items-center justify-center rounded-full transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e5ff]"
+        className="group relative flex items-center justify-center rounded-full transition-transform duration-200 hover:scale-[1.015] active:scale-[0.985]"
       >
         <canvas
           ref={canvasRef}
-          className="h-[260px] w-[260px] sm:h-[310px] sm:w-[310px]"
+          className="h-[clamp(220px,32vw,310px)] w-[clamp(220px,32vw,310px)]"
         />
       </button>
 
-      <div className="mt-1 text-center">
-        <div className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-black/75 px-4 py-1 shadow-[0_0_20px_rgba(0,0,0,0.6)]">
+      <div className="mt-1 text-center" aria-live="polite">
+        <div className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-[#0c0c10]/90 px-4 py-1 shadow-[0_6px_18px_rgba(0,0,0,0.5)]">
           <span
-            className={`h-2 w-2 rounded-full ${
-              state === "thinking"
-                ? "bg-[#00e5ff] shadow-[0_0_10px_#00e5ff] animate-ping"
-                : state === "idle"
-                ? "bg-[#ff3046]/70"
-                : "bg-[#ff3046] shadow-[0_0_10px_#ff3046] animate-pulse"
-            }`}
+            aria-hidden="true"
+            className={`h-2 w-2 rounded-full ${meta.dotClass}`}
           />
-          <span className="font-display text-[11px] font-bold tracking-[0.26em] text-white">
+          <span className="font-display text-[11px] font-bold tracking-[0.24em] text-[#f2f1f4]">
             {meta.title}
           </span>
         </div>
-        <p className="mt-1.5 font-mono text-[11px] text-[#8b93a7]">
+        <p className="mt-1.5 font-mono text-[11px] text-[#b2aeb8]">
           {meta.subtitle}
         </p>
       </div>

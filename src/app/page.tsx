@@ -360,12 +360,13 @@ export default function HomePage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-4 pb-8 space-y-4">
-      {/* Top Quick Controls Bar */}
+    <div className="mx-auto max-w-6xl px-3 sm:px-4 pt-4 pb-8 space-y-4">
+      {/* Unified Status Chips Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            aria-pressed={prefs.alwaysListen}
             onClick={() => {
               const next = !prefs.alwaysListen;
               updatePrefs({ alwaysListen: next });
@@ -375,13 +376,21 @@ export default function HomePage() {
                 voice.startListening();
               }
             }}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider transition ${
+            className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors ${
               prefs.alwaysListen
-                ? "border-[#00e5ff]/70 bg-[#00e5ff]/15 text-[#00e5ff] shadow-[0_0_14px_rgba(0,229,255,0.22)]"
-                : "border-white/12 bg-black/55 text-[#8b93a7] hover:text-white"
+                ? "border-[#ff2a3d]/55 bg-[#ff2a3d]/12 text-[#f2f1f4]"
+                : "border-white/10 bg-[#0c0c10] text-[#b2aeb8] hover:border-white/20 hover:text-[#f2f1f4]"
             }`}
           >
-            <Ear className="h-3.5 w-3.5" />
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                prefs.alwaysListen
+                  ? "bg-[#ff2a3d] shadow-[0_0_6px_rgba(255,42,61,0.8)]"
+                  : "bg-[#8a8694]"
+              }`}
+            />
+            <Ear className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
               Always Listen: {prefs.alwaysListen ? "ON" : "OFF"}
             </span>
@@ -394,24 +403,29 @@ export default function HomePage() {
                 speechLang: prefs.speechLang === "en-IN" ? "en-US" : "en-IN",
               })
             }
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-black/55 px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[#8b93a7] hover:text-white transition"
+            aria-label={`Switch speech language, currently ${
+              prefs.speechLang === "en-IN" ? "English plus Hinglish" : "English US"
+            }`}
+            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-xl border border-white/10 bg-[#0c0c10] px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-[#b2aeb8] hover:border-white/20 hover:text-[#f2f1f4] transition-colors"
           >
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#b2aeb8]" />
             <span>{prefs.speechLang === "en-IN" ? "EN + Hinglish" : "EN-US"}</span>
           </button>
 
           <button
             type="button"
+            aria-pressed={prefs.autoSpeak}
             onClick={() => updatePrefs({ autoSpeak: !prefs.autoSpeak })}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider transition ${
+            className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors ${
               prefs.autoSpeak
-                ? "border-[#ff3046]/45 bg-[#ff3046]/10 text-white"
-                : "border-white/12 bg-black/55 text-[#8b93a7]"
+                ? "border-[#ff2a3d]/45 bg-[#ff2a3d]/10 text-[#f2f1f4]"
+                : "border-white/10 bg-[#0c0c10] text-[#b2aeb8] hover:border-white/20 hover:text-[#f2f1f4]"
             }`}
           >
             {prefs.autoSpeak ? (
-              <Volume2 className="h-3.5 w-3.5 text-[#ff3046]" />
+              <Volume2 className="h-3.5 w-3.5 text-[#ff2a3d]" aria-hidden="true" />
             ) : (
-              <VolumeX className="h-3.5 w-3.5" />
+              <VolumeX className="h-3.5 w-3.5 text-[#8a8694]" aria-hidden="true" />
             )}
             <span>{prefs.autoSpeak ? "Voice ON" : "Muted"}</span>
           </button>
@@ -421,30 +435,44 @@ export default function HomePage() {
           <button
             type="button"
             onClick={() => setDesktopModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider transition ${
+            className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors ${
               desktopPaired
-                ? "border-[#00e5ff]/55 bg-[#00e5ff]/12 text-[#00e5ff]"
-                : "border-white/12 bg-black/55 text-[#8b93a7] hover:border-[#00e5ff]/40 hover:text-white"
+                ? "border-white/16 bg-[#121217] text-[#f2f1f4] hover:border-[#ff2a3d]/45"
+                : "border-white/10 bg-[#0c0c10] text-[#b2aeb8] hover:border-white/20 hover:text-[#f2f1f4]"
             }`}
           >
-            <Laptop className="h-3.5 w-3.5" />
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                desktopPaired
+                  ? "bg-[#22d3ee] shadow-[0_0_6px_rgba(34,211,238,0.65)]"
+                  : "bg-[#8a8694]"
+              }`}
+            />
+            <Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{desktopPaired ? "Laptop Linked" : "Link Laptop"}</span>
           </button>
 
           <Link
             href="/memory"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-black/55 px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[#8b93a7] hover:border-[#00e5ff]/50 hover:text-white transition"
+            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-xl border border-white/10 bg-[#0c0c10] px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-[#b2aeb8] hover:border-[#ff2a3d]/45 hover:text-[#f2f1f4] transition-colors"
           >
-            <Brain className="h-3.5 w-3.5 text-[#00e5ff]" />
+            <Brain className="h-3.5 w-3.5 text-[#ff2a3d]" aria-hidden="true" />
             <span>{memoryCount} Memories</span>
           </Link>
         </div>
       </div>
 
-      {/* Main Split Dashboard: Large 3D AI Orb Left | Fixed-Height Scrollable Chat Right */}
-      <div className="grid gap-5 lg:grid-cols-[430px_1fr] items-stretch">
-        {/* LEFT PANEL: 3D AI Orb + Core Controls + Redesigned Morning Brief CTA */}
+      {/* Main Split Dashboard: 3D AI Orb Left | Fixed-Height Scrollable Comms Right */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(340px,420px)_1fr] items-stretch">
+        {/* LEFT PANEL: 3D AI Orb + Core Controls + Morning Brief Card */}
         <section className="hud-panel hud-panel-red relative flex flex-col justify-between rounded-3xl p-5 sm:p-6">
+          {/* Subtle corner HUD ticks */}
+          <span aria-hidden="true" className="pointer-events-none absolute top-3 left-3 h-3 w-3 border-t border-l border-[#ff2a3d]/45 rounded-tl-sm" />
+          <span aria-hidden="true" className="pointer-events-none absolute top-3 right-3 h-3 w-3 border-t border-r border-[#ff2a3d]/45 rounded-tr-sm" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-3 left-3 h-3 w-3 border-b border-l border-[#ff2a3d]/45 rounded-bl-sm" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-3 right-3 h-3 w-3 border-b border-r border-[#ff2a3d]/45 rounded-br-sm" />
+
           <div className="flex flex-col items-center">
             <UltronCore
               state={coreState}
@@ -453,54 +481,58 @@ export default function HomePage() {
             />
 
             {voice.interimTranscript && (
-              <div className="mt-3 w-full rounded-xl border border-[#00e5ff]/40 bg-[#00e5ff]/10 px-3.5 py-2 text-center font-mono text-xs text-[#00e5ff]">
+              <div className="mt-3 w-full rounded-xl border border-[#ff2a3d]/35 bg-[#ff2a3d]/10 px-3.5 py-2 text-center font-mono text-xs text-[#f2f1f4]">
                 {voice.interimTranscript}
               </div>
             )}
 
             {voice.voiceError && (
-              <div className="mt-3 w-full rounded-xl border border-[#ff3046]/45 bg-[#ff3046]/12 px-3.5 py-2 text-xs text-[#ff9aa4]">
+              <div
+                role="alert"
+                className="mt-3 w-full rounded-xl border border-[#ff2a3d]/50 bg-[#ff2a3d]/14 px-3.5 py-2 text-xs text-[#ffd1d6]"
+              >
                 {voice.voiceError}
               </div>
             )}
           </div>
 
-          {/* Redesigned Core Action Cluster */}
+          {/* Core Action Cluster */}
           <div className="mt-5 space-y-3">
             <div className="flex items-center justify-center gap-3">
-              {/* Redesigned Core Mic Button */}
+              {/* Primary Listen Button */}
               <button
                 type="button"
                 onClick={handleMicPress}
                 disabled={!voice.speechSupported && !voice.isSpeaking}
-                className={`group relative flex h-16 flex-1 items-center justify-center gap-2.5 rounded-2xl border font-display text-xs font-bold uppercase tracking-[0.18em] transition-all active:scale-[0.98] ${
+                className={`group relative flex min-h-[56px] h-14 flex-1 items-center justify-center gap-2.5 rounded-2xl border font-display text-xs font-bold uppercase tracking-[0.18em] transition-all active:scale-[0.985] ${
                   voice.isListening
-                    ? "border-[#00e5ff] bg-gradient-to-r from-[#ff3046] to-[#d41935] text-white shadow-[0_0_30px_rgba(255,48,70,0.65)]"
+                    ? "animate-ultron-breath border-[#ff5c6c] bg-gradient-to-r from-[#ff2a3d] to-[#b81424] text-[#f2f1f4] shadow-[0_0_24px_rgba(255,42,61,0.35)]"
                     : voice.isSpeaking
-                    ? "border-[#00e5ff]/80 bg-[#00e5ff]/15 text-[#00e5ff] shadow-[0_0_24px_rgba(0,229,255,0.3)]"
-                    : "border-[#ff3046]/70 bg-gradient-to-r from-[#ff3046]/25 via-[#ff3046]/15 to-[#00e5ff]/10 text-white shadow-[0_0_24px_rgba(255,48,70,0.28)] hover:border-[#ff3046] hover:shadow-[0_0_32px_rgba(255,48,70,0.48)]"
+                    ? "border-[#ff2a3d]/70 bg-[#ff2a3d]/18 text-[#f2f1f4] shadow-[0_0_18px_rgba(255,42,61,0.22)]"
+                    : "border-[#ff2a3d]/60 bg-gradient-to-r from-[#ff2a3d]/22 to-[#8a0f1c]/28 text-[#f2f1f4] shadow-[0_0_18px_rgba(255,42,61,0.18)] hover:border-[#ff2a3d] hover:bg-[#ff2a3d]/28"
                 } disabled:opacity-45`}
               >
                 {voice.isSpeaking ? (
                   <>
-                    <Square className="h-4 w-4 fill-current" />
+                    <Square className="h-4 w-4 fill-current text-[#ff5c6c]" aria-hidden="true" />
                     <span>Stop Audio</span>
                   </>
                 ) : voice.isListening ? (
                   <>
-                    <MicOff className="h-5 w-5 animate-pulse" />
+                    <MicOff className="h-4 w-4" aria-hidden="true" />
                     <span>Listening...</span>
                   </>
                 ) : (
                   <>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#ff3046] text-white shadow-[0_0_12px_rgba(255,48,70,0.7)]">
-                      <Mic className="h-4 w-4" />
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#ff2a3d] text-[#f2f1f4] shadow-[0_0_10px_rgba(255,42,61,0.5)]">
+                      <Mic className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <span>Activate Core</span>
                   </>
                 )}
               </button>
 
+              {/* Secondary Meeting Button */}
               <button
                 type="button"
                 onClick={() => {
@@ -510,52 +542,60 @@ export default function HomePage() {
                     setMeetingError(null);
                   }
                 }}
+                aria-expanded={meetingPanelOpen}
                 title="Meeting Mode"
-                className={`flex h-16 items-center justify-center gap-2 rounded-2xl border px-4 font-mono text-[11px] uppercase tracking-wider transition ${
+                className={`flex min-h-[56px] h-14 items-center justify-center gap-2 rounded-2xl border px-4 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                   voice.isMeetingRecording || meetingPanelOpen
-                    ? "border-[#ff3046] bg-[#ff3046]/20 text-white shadow-[0_0_20px_rgba(255,48,70,0.3)]"
-                    : "border-white/12 bg-black/60 text-[#c9d1e0] hover:border-[#00e5ff]/50 hover:text-white"
+                    ? "border-[#ff2a3d]/65 bg-[#ff2a3d]/18 text-[#f2f1f4]"
+                    : "border-white/12 bg-[#0c0c10] text-[#b2aeb8] hover:border-white/25 hover:text-[#f2f1f4]"
                 }`}
               >
                 <Radio
+                  aria-hidden="true"
                   className={`h-4 w-4 ${
-                    voice.isMeetingRecording ? "text-[#ff3046] animate-ping" : "text-[#00e5ff]"
+                    voice.isMeetingRecording ? "text-[#ff2a3d]" : "text-[#8a8694]"
                   }`}
                 />
                 <span>{voice.isMeetingRecording ? "Live" : "Meeting"}</span>
               </button>
             </div>
 
-            {/* Redesigned Morning Brief Button */}
+            {/* Redesigned Morning Brief Card */}
             <Link
               href="/brief"
-              className="group flex items-center justify-between rounded-2xl border border-amber-400/35 bg-gradient-to-r from-[#ff3046]/15 via-amber-500/10 to-[#00e5ff]/10 px-4 py-3 transition hover:border-amber-300/65 hover:shadow-[0_0_24px_rgba(251,191,36,0.18)]"
+              className="group flex min-h-[56px] items-center justify-between rounded-2xl border border-[#f59e0b]/30 bg-gradient-to-r from-[#ff2a3d]/12 via-[#f59e0b]/10 to-[#121217] px-4 py-3 transition-colors hover:border-[#f59e0b]/60 hover:bg-[#161318]"
             >
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/15 text-amber-300">
-                  <Sunrise className="h-4 w-4" />
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#f59e0b]/35 bg-[#f59e0b]/12 text-[#fbbf24]">
+                  <Sunrise className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <div>
-                  <div className="font-display text-xs font-bold uppercase tracking-wider text-white">
+                <div className="min-w-0">
+                  <div className="font-display text-xs font-bold uppercase tracking-wider text-[#f2f1f4]">
                     Morning Brief
                   </div>
-                  <div className="font-mono text-[10px] text-[#9aa3b8]">
+                  <div className="truncate font-mono text-[10px] text-[#b2aeb8]">
                     Calendar, YouTube &amp; Watchlist Intel
                   </div>
                 </div>
               </div>
-              <ArrowUpRight className="h-4 w-4 text-amber-300 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              <ArrowUpRight
+                aria-hidden="true"
+                className="h-4 w-4 shrink-0 text-[#fbbf24] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              />
             </Link>
           </div>
         </section>
 
-        {/* RIGHT PANEL: Fixed-Height Scrollable Chat Console */}
-        <section className="hud-panel flex h-[520px] lg:h-[calc(100dvh-11.5rem)] min-h-[480px] max-h-[700px] flex-col overflow-hidden rounded-3xl">
+        {/* RIGHT PANEL: Fixed-Height Scrollable Tactical Comms */}
+        <section className="hud-panel flex h-[480px] sm:h-[520px] lg:h-[calc(100dvh-11.5rem)] min-h-[440px] max-h-[700px] flex-col overflow-hidden rounded-3xl">
           {/* Header */}
           <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 py-3.5">
             <div className="flex items-center gap-2.5">
-              <span className="h-2 w-2 rounded-full bg-[#ff3046] shadow-[0_0_8px_#ff3046]" />
-              <h2 className="font-display text-xs font-bold uppercase tracking-[0.22em] text-white">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full bg-[#ff2a3d] shadow-[0_0_8px_rgba(255,42,61,0.7)]"
+              />
+              <h2 className="font-display text-xs font-bold uppercase tracking-[0.22em] text-[#f2f1f4]">
                 Tactical Comms
               </h2>
             </div>
@@ -566,10 +606,11 @@ export default function HomePage() {
                   clearChatHistory();
                   setMessages([]);
                 }}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-[#8b93a7] hover:bg-white/5 hover:text-[#ff3046] transition"
+                aria-label="Clear chat history"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-[#b2aeb8] hover:bg-white/[0.05] hover:text-[#ff5c6c] transition-colors"
               >
-                <Trash2 className="h-3 w-3" />
-                Clear
+                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                <span>Clear</span>
               </button>
             )}
           </div>
@@ -577,11 +618,13 @@ export default function HomePage() {
           {/* Internal Scrollable Messages Container */}
           <div
             ref={chatScrollRef}
-            className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-3"
+            aria-live="polite"
+            aria-label="Conversation history"
+            className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-3.5"
           >
             {messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-center px-2">
-                <p className="font-mono text-xs text-[#8b93a7]">
+                <p className="font-mono text-xs text-[#b2aeb8]">
                   Voice &amp; text channel ready, Boss. Try a command:
                 </p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2 max-w-md">
@@ -595,7 +638,7 @@ export default function HomePage() {
                       key={sample}
                       type="button"
                       onClick={() => void sendToUltron(sample)}
-                      className="rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-xs text-[#d6dce8] hover:border-[#00e5ff]/50 hover:bg-[#00e5ff]/10 transition"
+                      className="min-h-[40px] rounded-full border border-white/12 bg-[#121217] px-3.5 py-1.5 text-xs text-[#f2f1f4] hover:border-[#ff2a3d]/55 hover:bg-[#ff2a3d]/10 transition-colors"
                     >
                       {sample}
                     </button>
@@ -608,20 +651,28 @@ export default function HomePage() {
                 return (
                   <div
                     key={msg.id}
-                    className={`flex w-full ${isUser ? "justify-end" : "justify-start"}`}
+                    className={`animate-msg-rise flex w-full ${
+                      isUser ? "justify-end" : "justify-start"
+                    }`}
                   >
                     <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                      className={`max-w-[86%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                         isUser
-                          ? "rounded-br-sm border border-[#00e5ff]/35 bg-[#00e5ff]/12 text-white"
-                          : "rounded-bl-sm border border-[#ff3046]/30 bg-[#12131d] text-[#f4f5f8]"
+                          ? "rounded-br-sm border border-[#ff2a3d]/35 bg-[#1d1015] text-[#f2f1f4]"
+                          : "rounded-bl-sm border border-white/10 border-l-2 border-l-[#ff2a3d] bg-[#121217] text-[#f2f1f4]"
                       }`}
                     >
-                      <div className="mb-1 flex items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-wider">
-                        <span className={isUser ? "text-[#00e5ff]" : "text-[#ff3046]"}>
+                      <div className="mb-1 flex items-center justify-between gap-4 font-mono text-[10px] uppercase tracking-[0.14em]">
+                        <span
+                          className={
+                            isUser
+                              ? "text-[#e5b3ba] font-semibold"
+                              : "text-[#ff5c6c] font-semibold"
+                          }
+                        >
                           {isUser ? "Boss" : "ULTRON"}
                         </span>
-                        <span className="text-[#8b93a7]/70">
+                        <span className="text-[#8a8694]">
                           {new Date(msg.timestamp).toLocaleTimeString([], {
                             hour: "2-digit",
                             minute: "2-digit",
@@ -632,39 +683,40 @@ export default function HomePage() {
                       <p className="whitespace-pre-wrap">{msg.content}</p>
 
                       {msg.desktopAction && (
-                        <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/50 px-2.5 py-1.5 font-mono text-[11px]">
+                        <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-white/10 bg-[#09090d] px-3 py-1.5 font-mono text-[11px]">
                           <Laptop
+                            aria-hidden="true"
                             className={`h-3.5 w-3.5 shrink-0 ${
-                              msg.desktopAction.ok ? "text-[#00e5ff]" : "text-[#ff3046]"
+                              msg.desktopAction.ok ? "text-[#34d399]" : "text-[#ff2a3d]"
                             }`}
                           />
-                          <span className="text-[#d6dce8]">
+                          <span className="text-[#b2aeb8]">
                             {msg.desktopAction.label} — {msg.desktopAction.message}
                           </span>
                         </div>
                       )}
 
                       {msg.memoriesSaved && msg.memoriesSaved.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5 border-t border-white/10 pt-2">
+                        <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/10 pt-2">
                           {msg.memoriesSaved.map((fact, idx) => (
                             <span
                               key={idx}
-                              className="inline-flex items-center gap-1 rounded-full border border-[#00e5ff]/30 bg-[#00e5ff]/10 px-2.5 py-0.5 font-mono text-[10px] text-[#00e5ff]"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[10px] text-[#b2aeb8]"
                             >
-                              <Brain className="h-2.5 w-2.5" />
-                              {fact}
+                              <Brain className="h-2.5 w-2.5 text-[#ff5c6c]" aria-hidden="true" />
+                              <span>{fact}</span>
                             </span>
                           ))}
                         </div>
                       )}
 
                       {msg.calendarAction && (
-                        <div className="mt-2.5 rounded-xl border border-white/15 bg-black/50 p-3 text-xs space-y-1.5">
-                          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#00e5ff]">
-                            <Calendar className="h-3.5 w-3.5" />
+                        <div className="mt-2.5 rounded-xl border border-white/12 bg-[#09090d] p-3 text-xs space-y-1.5">
+                          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#ff5c6c]">
+                            <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Google Calendar</span>
                           </div>
-                          <p className="text-[#d6dce8]">{msg.calendarAction.message}</p>
+                          <p className="text-[#d4d0da]">{msg.calendarAction.message}</p>
 
                           {msg.calendarAction.events &&
                             msg.calendarAction.events.length > 0 && (
@@ -672,10 +724,12 @@ export default function HomePage() {
                                 {msg.calendarAction.events.slice(0, 5).map((ev) => (
                                   <li
                                     key={ev.id}
-                                    className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2.5 py-1 text-[11px]"
+                                    className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-[11px]"
                                   >
-                                    <span className="truncate text-white">{ev.summary}</span>
-                                    <span className="shrink-0 font-mono text-[#00e5ff]">
+                                    <span className="truncate text-[#f2f1f4]">
+                                      {ev.summary}
+                                    </span>
+                                    <span className="shrink-0 font-mono text-[#b2aeb8]">
                                       {new Date(ev.start).toLocaleTimeString([], {
                                         hour: "2-digit",
                                         minute: "2-digit",
@@ -691,7 +745,7 @@ export default function HomePage() {
                               href={msg.calendarAction.event.htmlLink}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-block font-mono text-[11px] text-[#00e5ff] underline"
+                              className="inline-block font-mono text-[11px] text-[#ff5c6c] underline hover:text-[#ff8591]"
                             >
                               Open in Google Calendar →
                             </a>
@@ -699,7 +753,7 @@ export default function HomePage() {
                           {msg.calendarAction.status === "needs_auth" && (
                             <a
                               href="/api/auth/google?mode=readonly&returnTo=/"
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#00e5ff]/20 border border-[#00e5ff]/50 px-3 py-1 font-mono text-[11px] text-[#00e5ff]"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ff2a3d]/50 bg-[#ff2a3d]/15 px-3 py-1.5 font-mono text-[11px] text-[#f2f1f4] hover:bg-[#ff2a3d]/25"
                             >
                               Sign in with Google
                             </a>
@@ -707,7 +761,7 @@ export default function HomePage() {
                           {msg.calendarAction.status === "needs_write_scope" && (
                             <a
                               href="/api/auth/google?mode=calendar_write&returnTo=/"
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#ff3046]/20 border border-[#ff3046]/50 px-3 py-1 font-mono text-[11px] text-white"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ff2a3d]/50 bg-[#ff2a3d]/20 px-3 py-1.5 font-mono text-[11px] text-[#f2f1f4] hover:bg-[#ff2a3d]/30"
                             >
                               Grant Calendar Write Scope
                             </a>
@@ -722,7 +776,7 @@ export default function HomePage() {
 
             {isThinking && (
               <div className="flex justify-start">
-                <div className="rounded-2xl rounded-bl-sm border border-[#ff3046]/30 bg-[#12131d] px-4 py-3 font-mono text-xs text-[#00e5ff]">
+                <div className="rounded-2xl rounded-bl-sm border border-white/10 border-l-2 border-l-[#ff2a3d] bg-[#121217] px-4 py-3 font-mono text-xs text-[#b2aeb8]">
                   ULTRON is calculating response...
                 </div>
               </div>
@@ -735,21 +789,23 @@ export default function HomePage() {
               e.preventDefault();
               void sendToUltron(input);
             }}
-            className="shrink-0 flex items-center gap-2 border-t border-white/10 bg-black/45 p-3"
+            className="shrink-0 flex items-center gap-2 border-t border-white/10 bg-[#09090d]/80 p-3"
           >
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              aria-label="Command Ultron"
               placeholder='Command Ultron... ("Open Chrome", "Meeting kal 4 baje set karo")'
-              className="flex-1 rounded-xl border border-white/10 bg-[#05050a] px-3.5 py-2.5 text-sm text-white placeholder:text-[#8b93a7]/65 focus:border-[#00e5ff]/55 focus:outline-none"
+              className="min-h-[44px] flex-1 rounded-xl border border-white/12 bg-[#07070a] px-3.5 py-2.5 text-sm text-[#f2f1f4] placeholder:text-[#8a8694] focus:border-[#ff2a3d]/70"
             />
             <button
               type="submit"
               disabled={isThinking || !input.trim()}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#ff3046] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-white shadow-[0_0_18px_rgba(255,48,70,0.4)] hover:bg-[#ff475b] disabled:opacity-40 transition"
+              aria-label="Send command"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#ff2a3d] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-[#f2f1f4] shadow-[0_0_16px_rgba(255,42,61,0.32)] hover:bg-[#e11d2e] disabled:opacity-40 transition-colors"
             >
-              <Send className="h-3.5 w-3.5" />
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Send</span>
             </button>
           </form>
