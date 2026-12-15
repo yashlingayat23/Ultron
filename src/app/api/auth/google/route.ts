@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   const mode = url.searchParams.get("mode") || "readonly";
   const returnTo = url.searchParams.get("returnTo") || "/google";
 
-  const scopes: string[] = [...READONLY_SCOPES];
+  const scopes: string[] = mode === "identity" ? ["openid", "email", "profile"] : [...READONLY_SCOPES];
   if (mode === "memory") scopes.push("https://www.googleapis.com/auth/drive.appdata");
   if (mode === "mail") scopes.push("https://www.googleapis.com/auth/gmail.readonly");
   if (mode === "calendar_write") {
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("scope", scopes.join(" "));
   authUrl.searchParams.set("access_type", "offline");
-  authUrl.searchParams.set("include_granted_scopes", "true");
+  if (mode !== "identity") authUrl.searchParams.set("include_granted_scopes", "true");
   authUrl.searchParams.set("prompt", "consent");
   authUrl.searchParams.set("state", encodedState);
 

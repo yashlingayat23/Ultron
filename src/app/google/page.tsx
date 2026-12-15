@@ -278,8 +278,7 @@ export default function GoogleHubPage() {
                 Google Command Hub
               </h1>
               <p className="text-xs text-[#8b93a7]">
-                Read-only scopes first (YouTube + Calendar). Upgrade write
-                permissions only when you approve.
+                Sign in to Ultron first. Connect Calendar and YouTube separately.
               </p>
             </div>
           </div>
@@ -297,17 +296,21 @@ export default function GoogleHubPage() {
               <p className="text-sm text-amber-200">Set ULTRON_OWNER_EMAIL on the server before signing in.</p>
             ) : !status.connected ? (
               <a
-                href="/api/auth/google?mode=readonly&returnTo=/google"
+                href="/api/auth/google?mode=identity&returnTo=/"
                 className="inline-flex items-center gap-2 rounded-xl bg-[#00e5ff] px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-black shadow-[0_0_20px_rgba(0,229,255,0.45)] hover:bg-[#49eeff]"
               >
                 <ShieldCheck className="h-4 w-4" />
-                Sign in with Google (Read-Only)
+                Sign in with Google
               </a>
             ) : (
               <>
                 <span className="rounded-xl border border-[#00e5ff]/35 bg-[#00e5ff]/10 px-3 py-1.5 font-mono text-xs text-[#00e5ff]">
                   {status.email || status.name || "Connected"}
                 </span>
+                {(!status.hasCalendarRead || !status.hasYoutubeRead) && (
+                  <a className="rounded-xl bg-cyan-300 px-4 py-2 text-sm font-semibold text-black"
+                    href="/api/auth/google?mode=readonly&returnTo=/google">Connect Calendar and YouTube</a>
+                )}
                 {!status.hasCalendarWrite && (
                   <a
                     href="/api/auth/google?mode=calendar_write&returnTo=/google"
@@ -363,7 +366,7 @@ export default function GoogleHubPage() {
         )}
       </section>
 
-      {status?.connected && (
+      {status?.connected && (status.hasCalendarRead || status.hasYoutubeRead) && (
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Calendar Section */}
           <section className="hud-panel rounded-3xl p-5 space-y-4">

@@ -29,7 +29,10 @@ const NAV_ITEMS = [
 
 export function HudShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [ready,setReady] = useState(false);
+  const [profile, setProfile] = useState<string | null>(null);
+  const [canSignIn, setCanSignIn] = useState(false);
+  const ready = profile !== null;
+  const guest = profile === "guest";
   const [online,setOnline] = useState(false);
   const [warning,setWarning] = useState("");
   useEffect(() => {
@@ -40,11 +43,19 @@ export function HudShell({ children }: { children: React.ReactNode }) {
         if (!response.ok) throw new Error();
         const status = await response.json();
         if (!active) return;
-        selectProfile(status.profile || "");
-        setReady(process.env.NODE_ENV === "development" || !!status.connected);
+        const next = status.connected && status.profile
+          ? status.profile
+          : process.env.NODE_ENV === "development" ? "" : "guest";
+        selectProfile(next);
+        setProfile(next);
+        setCanSignIn(status.configured && status.ownerConfigured);
         setOnline(true);
       } catch {
-        if (active) { setOnline(false); if (process.env.NODE_ENV === "development") setReady(true); }
+        if (!active) return;
+        setOnline(false);
+        const fallback = process.env.NODE_ENV === "development" ? "" : "guest";
+        selectProfile(fallback);
+        setProfile(fallback);
       }
     };
     const offline = () => setOnline(false);
@@ -71,7 +82,7 @@ export function HudShell({ children }: { children: React.ReactNode }) {
     const frame = requestAnimationFrame(check);
     window.addEventListener("ultron-reminders",check);
     return () => {clearInterval(timer);cancelAnimationFrame(frame);window.removeEventListener("ultron-reminders",check);};
-  },[ready]);
+  },[ready, profile]);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const standaloneMatched = useSyncExternalStore(
@@ -204,10 +215,18 @@ export function HudShell({ children }: { children: React.ReactNode }) {
       <main className="relative z-10 flex-1 pb-24 lg:pb-8">
         {ready && reminder && <div role="alert" className="bg-amber-950 p-3 text-center text-sm text-amber-100"><Link href="/tools">Reminder · {reminder} · Manage →</Link></div>}
         {warning && <p role="alert" className="text-center text-amber-300 p-3">{warning}</p>}
-        {ready || pathname === "/google" ? children : <div className="mx-auto max-w-lg p-10 text-center">
-          <h1 className="text-xl">Private workspace</h1>
-          <Link className="underline text-red-300" href="/google">Connect your owner account to continue</Link>
-        </div>}
+        {guest && pathname !== "/google" && (
+          <div className="flex flex-wrap items-center justify-center gap-3 px-4 pt-3 text-xs text-zinc-300">
+            <span>Local mode · Sign in for AI and your saved workspace.</span>
+            {online && canSignIn ? (
+              <a className="rounded-lg border border-red-400/40 bg-red-500/10 px-3 py-2 font-semibold text-red-200 hover:bg-red-500/20"
+                href={"/api/auth/google?mode=identity&returnTo=" + encodeURIComponent(pathname)}>
+                Sign in with Google
+              </a>
+            ) : <Link className="underline" href="/google">Check connection</Link>}
+          </div>
+        )}
+        {ready ? <div key={profile}>{children}</div> : <p role="status" className="p-6 text-center">Loading Ultron…</p>}
       </main>
 
       {/* Mobile Bottom Navigation (min 44px touch targets) */}
