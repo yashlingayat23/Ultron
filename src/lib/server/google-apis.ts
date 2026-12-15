@@ -10,26 +10,23 @@ function getDayBoundsInTimeZone(timeZone: string): {
   timeMin: string;
   timeMax: string;
 } {
-  const now = new Date();
-  // Format YYYY-MM-DD in target timezone
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
-
-  // Compute timezone offset at midday
-  const localMidnightApprox = new Date(`${parts}T00:00:00Z`);
-  const tzStr = localMidnightApprox.toLocaleString("en-US", { timeZone });
-  const utcStr = localMidnightApprox.toLocaleString("en-US", {
-    timeZone: "UTC",
-  });
-  const offsetMs = new Date(tzStr).getTime() - new Date(utcStr).getTime();
-
-  const startUtc = new Date(`${parts}T00:00:00Z`).getTime() - offsetMs;
-  const endUtc = startUtc + 24 * 60 * 60 * 1000 - 1;
-
+  const format = new Intl.DateTimeFormat("en-CA", { timeZone, year:"numeric", month:"2-digit", day:"2-digit" });
+  const day = (ms: number) => {
+    const parts = Object.fromEntries(format.formatToParts(ms).map(p => [p.type,p.value]));
+    return Date.UTC(+parts.year, +parts.month - 1, +parts.day);
+  };
+  const today = day(Date.now());
+  function midnight(target: number) {
+    let low = target - 86400000, high = target + 86400000;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (day(mid) < target) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+  const startUtc = midnight(today);
+  const endUtc = midnight(today + 86400000);
   return {
     timeMin: new Date(startUtc).toISOString(),
     timeMax: new Date(endUtc).toISOString(),
@@ -48,7 +45,7 @@ export async function fetchTodaysCalendarEvents(
   url.searchParams.set("timeMax", timeMax);
   url.searchParams.set("singleEvents", "true");
   url.searchParams.set("orderBy", "startTime");
-  url.searchParams.set("maxResults", "20");
+  url.searchParams.set("maxResults", "250");
 
   const res = await fetch(url.toString(), {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -64,6 +61,7 @@ export async function fetchTodaysCalendarEvents(
     items?: Array<{
       id: string;
       summary?: string;
+      etag?: string;
       status?: string;
       location?: string;
       htmlLink?: string;
@@ -79,6 +77,7 @@ export async function fetchTodaysCalendarEvents(
     end: ev.end?.dateTime || ev.end?.date || "",
     location: ev.location,
     htmlLink: ev.htmlLink,
+    etag: ev.etag,
     status: ev.status,
   }));
 }
@@ -88,10 +87,10 @@ export async function createCalendarEvent(
   intent: CalendarIntent,
   timeZone = "Asia/Kolkata"
 ): Promise<CalendarEventItem> {
-  const startIso = intent.startIso || new Date(Date.now() + 3600_000).toISOString();
-  const endIso =
-    intent.endIso || new Date(new Date(startIso).getTime() + 45 * 60_000).toISOString();
-  const title = intent.title || "Meeting with Ultron";
+  const {startIso, endIso, title} = intent;
+  if (!title?.trim() || !startIso || !endIso || !(Date.parse(endIso) > Date.parse(startIso))) {
+    throw new Error("Provide a title, start and later end time.");
+  }
 
   const body = {
     summary: title,
@@ -145,10 +144,10 @@ export async function createCalendarEvent(
 
 export async function listUpcomingCalendarEvents(
   accessToken: string,
-  daysAhead = 2
+  daysAhead = 2, range?: {start: string; end: string}
 ): Promise<CalendarEventItem[]> {
-  const timeMin = new Date().toISOString();
-  const timeMax = new Date(Date.now() + daysAhead * 86_400_000).toISOString();
+  const timeMin = range?.start ?? new Date().toISOString();
+  const timeMax = range?.end ?? new Date(Date.now() + daysAhead * 86_400_000).toISOString();
   const url = new URL(
     "https://www.googleapis.com/calendar/v3/calendars/primary/events"
   );
@@ -156,7 +155,7 @@ export async function listUpcomingCalendarEvents(
   url.searchParams.set("timeMax", timeMax);
   url.searchParams.set("singleEvents", "true");
   url.searchParams.set("orderBy", "startTime");
-  url.searchParams.set("maxResults", "15");
+  url.searchParams.set("maxResults", "250");
 
   const res = await fetch(url.toString(), {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -169,6 +168,7 @@ export async function listUpcomingCalendarEvents(
     items?: Array<{
       id: string;
       summary?: string;
+      etag?: string;
       status?: string;
       location?: string;
       htmlLink?: string;
@@ -183,41 +183,21 @@ export async function listUpcomingCalendarEvents(
     end: ev.end?.dateTime || ev.end?.date || "",
     location: ev.location,
     htmlLink: ev.htmlLink,
+    etag: ev.etag,
     status: ev.status,
   }));
 }
 
-async function findMatchingCalendarEvent(
-  accessToken: string,
-  query: string
-): Promise<CalendarEventItem | null> {
-  const upcoming = await listUpcomingCalendarEvents(accessToken, 14);
-  const q = query.trim().toLowerCase();
-  if (!q) return upcoming[0] ?? null;
-  return (
-    upcoming.find((ev) => ev.summary.toLowerCase().includes(q)) ??
-    upcoming.find((ev) =>
-      q.split(/\s+/).some((w) => w.length > 2 && ev.summary.toLowerCase().includes(w))
-    ) ??
-    null
-  );
-}
-
-export async function deleteCalendarEventByQuery(
-  accessToken: string,
-  query: string
+export async function deleteCalendarEvent(
+  accessToken: string, match: CalendarEventItem
 ): Promise<CalendarEventItem> {
-  const match = await findMatchingCalendarEvent(accessToken, query);
-  if (!match) {
-    throw new Error(`No upcoming event matching "${query}" was found.`);
-  }
   const res = await fetch(
     `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(
       match.id
     )}`,
     {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { "If-Match": match.etag!, Authorization: `Bearer ${accessToken}` },
     }
   );
   if (!res.ok && res.status !== 204) {
@@ -226,21 +206,9 @@ export async function deleteCalendarEventByQuery(
   return match;
 }
 
-export async function updateCalendarEventByQuery(
-  accessToken: string,
-  intent: CalendarIntent,
-  timeZone = "Asia/Kolkata"
+export async function updateCalendarEvent(
+  accessToken: string, match: CalendarEventItem, intent: CalendarIntent, timeZone: string
 ): Promise<CalendarEventItem> {
-  const match = await findMatchingCalendarEvent(
-    accessToken,
-    intent.query || intent.title || ""
-  );
-  if (!match) {
-    throw new Error(
-      `No upcoming event matching "${intent.query || intent.title || ""}" was found.`
-    );
-  }
-
   const patch: Record<string, unknown> = {};
   if (intent.title) patch.summary = intent.title;
   if (intent.description) patch.description = intent.description;
@@ -254,6 +222,7 @@ export async function updateCalendarEventByQuery(
     {
       method: "PATCH",
       headers: {
+        "If-Match": match.etag!,
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
@@ -281,7 +250,7 @@ export async function updateCalendarEventByQuery(
   };
 }
 
-export async function fetchYouTubeOverview(accessToken: string): Promise<{
+export async function fetchYouTubeOverview(accessToken: string, channelOnly = false): Promise<{
   channel: YouTubeChannelStats | null;
   videos: YouTubeVideoItem[];
   topComments: YouTubeCommentItem[];
@@ -337,7 +306,7 @@ export async function fetchYouTubeOverview(accessToken: string): Promise<{
   };
 
   const uploadsId = rawChannel.contentDetails?.relatedPlaylists?.uploads;
-  if (!uploadsId) {
+  if (channelOnly || !uploadsId) {
     return { channel, videos: [], topComments: [] };
   }
 

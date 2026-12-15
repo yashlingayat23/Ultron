@@ -27,6 +27,8 @@ export async function GET(request: Request) {
   const returnTo = url.searchParams.get("returnTo") || "/google";
 
   const scopes: string[] = [...READONLY_SCOPES];
+  if (mode === "memory") scopes.push("https://www.googleapis.com/auth/drive.appdata");
+  if (mode === "mail") scopes.push("https://www.googleapis.com/auth/gmail.readonly");
   if (mode === "calendar_write") {
     scopes.push(CALENDAR_WRITE_SCOPE);
   } else if (mode === "youtube_write") {

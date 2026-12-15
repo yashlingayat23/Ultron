@@ -32,6 +32,7 @@ export interface CalendarIntent {
 
 export interface CalendarActionResult {
   status:
+    | "pending"
     | "created"
     | "listed"
     | "deleted"
@@ -41,6 +42,7 @@ export interface CalendarActionResult {
     | "error";
   event?: CalendarEventItem;
   events?: CalendarEventItem[];
+  choices?: {label:string; ticket:string}[];
   intent?: CalendarIntent;
   message?: string;
 }
@@ -69,6 +71,9 @@ export interface WatchlistStock {
 }
 
 export interface VoicePrefs {
+  voiceVersion?: number;
+  rate?: number;
+  engine?: string;
   speechLang: "en-IN" | "en-US";
   wakeWordEnabled: boolean;
   alwaysListen: boolean;
@@ -76,6 +81,7 @@ export interface VoicePrefs {
 }
 
 export interface GoogleAuthStatus {
+  ownerConfigured?: boolean;
   connected: boolean;
   configured: boolean;
   redirectUri?: string;
@@ -90,6 +96,7 @@ export interface GoogleAuthStatus {
 }
 
 export interface CalendarEventItem {
+  etag?: string;
   id: string;
   summary: string;
   start: string;

@@ -7,6 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:production": "node tests/production.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "agent:tray": "node desktop-agent/ultron-agent.mjs --tray",
     "agent": "node desktop-agent/ultron-agent.mjs",
     "agent:install": "node desktop-agent/install-autostart.mjs",
     "agent:uninstall": "node desktop-agent/install-autostart.mjs --uninstall"

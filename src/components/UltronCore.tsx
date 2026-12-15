@@ -5,6 +5,7 @@ import type { CoreState } from "@/lib/types";
 
 interface UltronCoreProps {
   state: CoreState;
+  listeningMode: string;
   audioLevel: number; // 0 to 1
   onClick?: () => void;
 }
@@ -15,11 +16,11 @@ const STATE_LABELS: Record<
 > = {
   idle: {
     title: "STANDBY",
-    subtitle: "Tap the Core to open always-on mic",
+    subtitle: "Tap the Core to activate the microphone",
     dotClass: "bg-[#8a8694]",
   },
   listening: {
-    title: "ALWAYS LISTENING",
+    title: "LISTENING",
     subtitle: "Speak anytime — no wake phrase needed",
     dotClass: "bg-[#ff2a3d] shadow-[0_0_8px_rgba(255,42,61,0.75)]",
   },
@@ -103,7 +104,7 @@ function buildOrbitParticles(count: number): OrbitParticle[] {
   return list;
 }
 
-export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
+export function UltronCore({ state, audioLevel, onClick, listeningMode }: UltronCoreProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef(state);
   const levelRef = useRef(audioLevel);
@@ -457,7 +458,7 @@ export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
         rafId = 0;
         return;
       }
-      drawFrame(now, true);
+      if (now - lastFrameTime > (stateRef.current === "idle" ? 48 : 22)) drawFrame(now, true);
       if (!reducedMotion) {
         rafId = requestAnimationFrame(tick);
       } else {
@@ -551,7 +552,7 @@ export function UltronCore({ state, audioLevel, onClick }: UltronCoreProps) {
           </span>
         </div>
         <p className="mt-1.5 font-mono text-[11px] text-[#b2aeb8]">
-          {meta.subtitle}
+          {state === "listening" ? listeningMode : meta.subtitle}
         </p>
       </div>
     </div>

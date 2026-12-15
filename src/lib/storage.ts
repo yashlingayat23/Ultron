@@ -7,6 +7,12 @@ import type {
   WatchlistStock,
 } from "./types";
 
+let profile = "";
+export function selectProfile(id: string) {
+  profile = id ? "ultron_" + id + "_" : "";
+}
+export function profileKey(key: string) { return profile + key; }
+
 const KEYS = {
   memories: "ultron_memories_v1",
   chat: "ultron_chat_history_v1",
@@ -24,15 +30,15 @@ export const DEFAULT_WATCHLIST: WatchlistStock[] = [
 
 export const DEFAULT_VOICE_PREFS: VoicePrefs = {
   speechLang: "en-IN",
-  wakeWordEnabled: false,
-  alwaysListen: true,
+  wakeWordEnabled: true,
+  alwaysListen: false,
   autoSpeak: true,
 };
 
 function safeRead<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = window.localStorage.getItem(profileKey(key));
     if (!raw) return fallback;
     return JSON.parse(raw) as T;
   } catch {
@@ -43,9 +49,9 @@ function safeRead<T>(key: string, fallback: T): T {
 function safeWrite<T>(key: string, value: T): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    window.localStorage.setItem(profileKey(key), JSON.stringify(value));
   } catch {
-    // Ignore storage quota errors
+    window.dispatchEvent(new Event("ultron-storage-error"));
   }
 }
 
@@ -55,6 +61,7 @@ export function getMemories(): MemoryItem[] {
 
 export function saveMemories(items: MemoryItem[]): void {
   safeWrite(KEYS.memories, items);
+  window.dispatchEvent(new Event("ultron-memory-change"));
 }
 
 export function addOrUpdateMemories(
@@ -74,11 +81,7 @@ export function addOrUpdateMemories(
 
     const normalized = cleaned.toLowerCase();
     const matchIndex = updated.findIndex(
-      (m) =>
-        m.content.toLowerCase() === normalized ||
-        (m.category === item.category &&
-          (m.content.toLowerCase().includes(normalized) ||
-            normalized.includes(m.content.toLowerCase())))
+      (m) => m.category === item.category && m.content.toLowerCase() === normalized
     );
 
     if (matchIndex >= 0) {
@@ -137,7 +140,7 @@ export function removeMemory(id: string): MemoryItem[] {
  */
 export function getRelevantMemories(query: string, limit = 15): MemoryItem[] {
   const all = getMemories();
-  if (all.length <= limit) return all;
+
 
   const tokens = query
     .toLowerCase()
@@ -158,7 +161,7 @@ export function getRelevantMemories(query: string, limit = 15): MemoryItem[] {
     return { m, score };
   });
 
-  return scored
+  return scored.filter(x => x.score > 3)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((x) => x.m);
@@ -190,10 +193,26 @@ export function getVoicePrefs(): VoicePrefs {
   return {
     ...DEFAULT_VOICE_PREFS,
     ...stored,
-    alwaysListen: stored.alwaysListen ?? true,
+    alwaysListen: stored.voiceVersion === 2 && !!stored.alwaysListen,
+    wakeWordEnabled: stored.voiceVersion !== 2 || stored.wakeWordEnabled !== false,
   };
 }
 
 export function saveVoicePrefs(prefs: VoicePrefs): void {
-  safeWrite(KEYS.voicePrefs, prefs);
+  safeWrite(KEYS.voicePrefs, {...prefs, voiceVersion:2});
 }
+
+export function restoreMemories(value: unknown): MemoryItem[] {
+  if (!Array.isArray(value) || value.length > 5000 || value.some(m =>
+    !m || typeof m.content !== "string" || !m.content.trim() || m.content.length > 10000 ||
+    !["identity","goal","preference","person","task","meeting","other"].includes(m.category) ||
+    !["manual","meeting","chat"].includes(m.source))) throw new Error("Invalid memory backup.");
+  return addOrUpdateMemories(value);
+}
+
+export function saveDraft(text: string) { safeWrite("meeting_draft",text); }
+export function readDraft() { return safeRead("meeting_draft",""); }
+export function archive<T>(key:string, value:T) {
+  safeWrite(key, [value,...safeRead<T[]>(key,[])].slice(0,15));
+}
+export function historyFor<T>(key:string) { return safeRead<T[]>(key,[]); }

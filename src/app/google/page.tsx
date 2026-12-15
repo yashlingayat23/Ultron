@@ -46,6 +46,7 @@ export default function GoogleHubPage() {
     useState<YouTubeDraftAssistantResult | null>(null);
   const [generatingAssist, setGeneratingAssist] = useState(false);
   const [editedDrafts, setEditedDrafts] = useState<Record<string, string>>({});
+  const [posting, setPosting] = useState<string | null>(null);
   const [postedIds, setPostedIds] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -116,6 +117,7 @@ export default function GoogleHubPage() {
     const params = new URLSearchParams(window.location.search);
     const authErr = params.get("auth_error");
     const errMessages: Record<string, string> = {
+      owner_required: "Sign in with the verified owner account. Set ULTRON_OWNER_EMAIL on the server first.",
       access_denied:
         "Google sign-in was cancelled or blocked (add your Gmail to Test Users in Google Cloud Console).",
       invalid_oauth_state:
@@ -161,6 +163,7 @@ export default function GoogleHubPage() {
     setTopComments([]);
     setAssistant(null);
     await loadStatus();
+    window.location.replace("/google");
   }
 
   async function handleCreateEvent(e: React.FormEvent) {
@@ -211,6 +214,10 @@ export default function GoogleHubPage() {
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || "Failed to generate drafts.");
+      data.commentReplies = data.commentReplies.flatMap(r => {
+        const original = topComments.find(c => c.commentId === r.commentId);
+        return original ? [{...r, author: original.authorDisplayName, originalComment: original.textDisplay}] : [];
+      });
       setAssistant(data);
       const map: Record<string, string> = {};
       for (const r of data.commentReplies) {
@@ -228,7 +235,8 @@ export default function GoogleHubPage() {
 
   async function handleApproveAndPostReply(commentId: string) {
     const text = (editedDrafts[commentId] || "").trim();
-    if (!text) return;
+    if (!text || posting || postedIds[commentId] || !topComments.some(c => c.commentId === commentId)) return;
+    setPosting(commentId);
     setError(null);
     try {
       const res = await fetch("/api/google/youtube/reply", {
@@ -245,11 +253,13 @@ export default function GoogleHubPage() {
       setPostedIds((prev) => ({ ...prev, [commentId]: true }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Post reply failed.");
+    } finally {
+      setPosting(null);
     }
   }
 
-  function handleCopyDraft(commentId: string, text: string) {
-    navigator.clipboard.writeText(text).catch(() => undefined);
+  async function handleCopyDraft(commentId: string, text: string) {
+    try { await navigator.clipboard.writeText(text); } catch { setError("Could not copy. Select the text manually."); return; }
     setCopiedId(commentId);
     setTimeout(() => setCopiedId(null), 1800);
   }
@@ -283,6 +293,8 @@ export default function GoogleHubPage() {
               <span className="rounded-xl border border-[#ff3046]/40 bg-[#ff3046]/10 px-3 py-2 font-mono text-xs text-[#ff8a96]">
                 Set GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET in .env.local (restart server) or Vercel Env Vars (then redeploy)
               </span>
+            ) : !status.ownerConfigured ? (
+              <p className="text-sm text-amber-200">Set ULTRON_OWNER_EMAIL on the server before signing in.</p>
             ) : !status.connected ? (
               <a
                 href="/api/auth/google?mode=readonly&returnTo=/google"
@@ -375,7 +387,7 @@ export default function GoogleHubPage() {
               </button>
             </div>
 
-            {events.length === 0 ? (
+            {loadingCalendar ? <p>Loading calendar…</p> : events.length === 0 ? (
               <p className="rounded-2xl border border-white/10 bg-black/40 p-4 font-mono text-xs text-[#8b93a7]">
                 No meetings scheduled for today, Boss.
               </p>
@@ -392,12 +404,12 @@ export default function GoogleHubPage() {
                           {ev.summary}
                         </h3>
                         <p className="mt-0.5 font-mono text-[11px] text-[#00e5ff]">
-                          {new Date(ev.start).toLocaleTimeString([], {
+                          {!ev.start.includes("T") ? "All day" : new Date(ev.start).toLocaleTimeString([], {
                             hour: "2-digit",
                             minute: "2-digit",
                           })}{" "}
-                          –{" "}
-                          {new Date(ev.end).toLocaleTimeString([], {
+                          {ev.end.includes("T") && "– "}
+                          {ev.end.includes("T") && new Date(ev.end).toLocaleTimeString([], {
                             hour: "2-digit",
                             minute: "2-digit",
                           })}
@@ -442,13 +454,13 @@ export default function GoogleHubPage() {
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
-                  type="date"
+                  aria-label="Meeting date" type="date"
                   value={newDate}
                   onChange={(e) => setNewDate(e.target.value)}
                   className="rounded-xl border border-white/10 bg-[#050509] px-3 py-2 font-mono text-xs text-white"
                 />
                 <input
-                  type="time"
+                  aria-label="Meeting time" type="time"
                   value={newTime}
                   onChange={(e) => setNewTime(e.target.value)}
                   className="rounded-xl border border-white/10 bg-[#050509] px-3 py-2 font-mono text-xs text-white"
@@ -495,7 +507,7 @@ export default function GoogleHubPage() {
               </button>
             </div>
 
-            {!channel ? (
+            {loadingYouTube ? <p>Loading channel…</p> : !channel ? (
               <p className="rounded-2xl border border-white/10 bg-black/40 p-4 font-mono text-xs text-[#8b93a7]">
                 No YouTube channel found on this Google account.
               </p>
@@ -650,6 +662,7 @@ export default function GoogleHubPage() {
                       ) : status?.hasYoutubeWrite ? (
                         <button
                           type="button"
+                          disabled={!!posting || !draft.trim()}
                           onClick={() =>
                             void handleApproveAndPostReply(item.commentId)
                           }

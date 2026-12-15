@@ -1,7 +1,8 @@
+import { protectedPost } from "@/lib/server/guard";
 import { NextResponse } from "next/server";
 import { summarizeMeeting } from "@/lib/server/gemini";
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     const body = (await request.json()) as {
       transcript?: string;
@@ -36,3 +37,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = protectedPost(handle);

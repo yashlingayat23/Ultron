@@ -1,3 +1,4 @@
+import { protectedPost } from "@/lib/server/guard";
 import { NextResponse } from "next/server";
 import { createCalendarEvent } from "@/lib/server/google-apis";
 import {
@@ -6,7 +7,7 @@ import {
 } from "@/lib/server/google-oauth";
 import type { CalendarIntent } from "@/lib/types";
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   const auth = await getValidGoogleAccessToken();
   if (!auth) {
     return NextResponse.json(
@@ -55,3 +56,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = protectedPost(handle);

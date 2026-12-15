@@ -11,11 +11,11 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_AGENT_URL,
-  autoPairDesktopAgent,
+  pairDesktopAgent,
+  disconnectDesktop,
   getDesktopLink,
   pingDesktopAgent,
   runDesktopAction,
-  saveDesktopLink,
 } from "@/lib/desktop";
 
 interface DesktopLinkModalProps {
@@ -44,18 +44,16 @@ export function DesktopLinkModal({
     const id = requestAnimationFrame(() => {
       const saved = getDesktopLink();
       setUrl(saved.url);
-      setToken(saved.token);
+      setToken("");
       setStatus((s) => ({ ...s, checking: true }));
-      void autoPairDesktopAgent(saved.url).then((res) => {
-        const latest = getDesktopLink();
-        setToken(latest.token);
+      void pingDesktopAgent(saved).then((res) => {
         setStatus({
           checking: false,
           online: res.online,
           paired: res.paired,
           note:
             res.online && res.paired
-              ? "Auto-paired with your local ULTRON Desktop Agent!"
+              ? "Connected to your local ULTRON Desktop Agent!"
               : undefined,
         });
         onStatusChange?.(res.online, res.paired);
@@ -68,21 +66,15 @@ export function DesktopLinkModal({
 
   async function handleSaveAndTest(e: React.FormEvent) {
     e.preventDefault();
-    const next = { url: url.trim() || DEFAULT_AGENT_URL, token: token.trim() };
-    saveDesktopLink(next);
-    setStatus({ checking: true, online: false, paired: false });
-    const res = await pingDesktopAgent(next);
-    setStatus({
-      checking: false,
-      online: res.online,
-      paired: res.paired,
-      note: !res.online
-        ? "Agent not reachable. Run `npm run agent` on your laptop first."
-        : !res.paired
-        ? "Agent is running, but the pairing token didn't match."
-        : "Laptop paired and ready for voice commands!",
-    });
-    onStatusChange?.(res.online, res.paired);
+    setStatus({checking:true, online:false, paired:false});
+    try {
+      await pairDesktopAgent(url,token);
+      setToken("");
+      setStatus({checking:false,online:true,paired:true,note:"Linked for up to 12 hours in this tab."});
+      onStatusChange?.(true,true);
+    } catch (error) {
+      setStatus({checking:false,online:false,paired:false,note:error instanceof Error ? error.message : "Connection failed."});
+    }
   }
 
   async function quickTest(type: "open_app", app: string) {
@@ -97,7 +89,7 @@ export function DesktopLinkModal({
       aria-labelledby="desktop-link-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
     >
-      <div className="hud-panel hud-panel-red w-full max-w-lg rounded-3xl p-6 space-y-4">
+      <div className="hud-panel hud-panel-red w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#ff2a3d]/50 bg-[#ff2a3d]/12">
@@ -149,7 +141,7 @@ export function DesktopLinkModal({
           </code>
           <p className="text-[11px] text-[#b2aeb8]">
             Starts the agent silently on <code className="text-[#f2f1f4]">127.0.0.1:47823</code>{" "}
-            and auto-starts whenever Windows boots. ULTRON auto-pairs on open.
+            at Windows sign-in. Copy the single-use code from desktop-agent/.agent-token. It changes every ten minutes.
           </p>
         </div>
 
@@ -159,10 +151,10 @@ export function DesktopLinkModal({
               2. Pairing Token
             </label>
             <input
-              type="password"
+              aria-label="Pairing code" type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="Paste token printed by npm run agent..."
+              placeholder="Paste the current pairing code"
               className="w-full rounded-xl border border-white/15 bg-[#07070a] px-3.5 py-2.5 font-mono text-xs text-[#f2f1f4] focus:border-[#ff2a3d]"
             />
           </div>
@@ -173,7 +165,7 @@ export function DesktopLinkModal({
             </label>
             <input
               type="text"
-              value={url}
+              aria-label="Agent URL" value={url}
               onChange={(e) => setUrl(e.target.value)}
               className="w-full rounded-xl border border-white/10 bg-[#07070a] px-3.5 py-2 font-mono text-xs text-[#b2aeb8] focus:border-[#ff2a3d]"
             />
@@ -211,6 +203,12 @@ export function DesktopLinkModal({
 
         {status.paired && (
           <div className="border-t border-white/10 pt-3 flex flex-wrap items-center gap-2">
+            <button onClick={async () => {
+              let note = "Disconnected.";
+              try { await disconnectDesktop(); } catch { note = "Cleared locally. Restart the agent to revoke remaining sessions."; }
+              setStatus({checking:false,online:false,paired:false,note});
+              onStatusChange?.(false,false);
+            }}>Disconnect</button>
             <span className="font-mono text-[10px] uppercase text-[#8a8694]">
               Quick Test:
             </span>

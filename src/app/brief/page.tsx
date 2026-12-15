@@ -14,7 +14,7 @@ import {
 import {
   DEFAULT_WATCHLIST,
   getRelevantMemories,
-  getWatchlist,
+  getWatchlist, getVoicePrefs, archive, historyFor,
   saveWatchlist,
 } from "@/lib/storage";
 import type { MorningBriefData, WatchlistStock } from "@/lib/types";
@@ -26,6 +26,7 @@ export default function MorningBriefPage() {
   const [symbolInput, setSymbolInput] = useState("");
   const [nameInput, setNameInput] = useState("");
   const [brief, setBrief] = useState<MorningBriefData | null>(null);
+  const [past,setPast] = useState<MorningBriefData[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,6 +38,7 @@ export default function MorningBriefPage() {
 
   useEffect(() => {
     const id = requestAnimationFrame(() => {
+      setPast(historyFor("briefs"));
       setWatchlist(getWatchlist());
     });
     return () => cancelAnimationFrame(id);
@@ -94,7 +96,9 @@ export default function MorningBriefPage() {
         throw new Error(data.error || "Failed to generate Morning Brief.");
       }
       setBrief(data);
-      await voice.speak(data.spokenSummary);
+      archive("briefs",data);
+      setPast(historyFor("briefs"));
+      if (getVoicePrefs().autoSpeak) void voice.speak(data.spokenSummary);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Morning Brief generation failed."
@@ -135,6 +139,10 @@ export default function MorningBriefPage() {
           </button>
         </div>
 
+        {past.length > 0 && <select aria-label="Past briefs" className="mt-4 p-2 bg-black text-xs" value="" onChange={e => setBrief(past[Number(e.target.value)])}>
+          <option value="" disabled>Brief history</option>{past.map((b,i) => <option key={i} value={i}>{new Date(b.generatedAt).toLocaleString()}</option>)}
+        </select>}
+        {brief && <p className="text-xs mt-2">Generated {new Date(brief.generatedAt).toLocaleString()}</p>}
         {/* Watchlist Editor */}
         <div className="mt-5 border-t border-white/10 pt-4">
           <div className="font-mono text-[11px] uppercase tracking-wider text-[#00e5ff] mb-2">
@@ -203,11 +211,11 @@ export default function MorningBriefPage() {
             </div>
             <button
               type="button"
-              onClick={() => void voice.speak(brief.spokenSummary)}
+              onClick={() => voice.isSpeaking ? voice.stopSpeaking() : void voice.speak(brief.spokenSummary)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/40 bg-black/40 px-3 py-1.5 font-mono text-[11px] text-white hover:bg-black/70"
             >
               <Volume2 className="h-3.5 w-3.5 text-[#ff3046]" />
-              Replay Audio
+              {voice.isSpeaking ? "Stop audio" : "Replay audio"}
             </button>
           </div>
 

@@ -1,11 +1,11 @@
+import { matches, validIntent } from "@/lib/validation";
+import { encryptJson } from "@/lib/server/crypto";
+import { protectedPost } from "@/lib/server/guard";
 import { NextResponse } from "next/server";
 import { askUltron } from "@/lib/server/gemini";
 import {
-  createCalendarEvent,
-  deleteCalendarEventByQuery,
   fetchTodaysCalendarEvents,
   listUpcomingCalendarEvents,
-  updateCalendarEventByQuery,
 } from "@/lib/server/google-apis";
 import {
   CALENDAR_WRITE_SCOPE,
@@ -16,7 +16,7 @@ import type { CalendarActionResult, MemoryItem } from "@/lib/types";
 const CALENDAR_HINT_REGEX =
   /\b(calendar|meeting|schedule|event|appointment|agenda|busy|free|aaj|kal|today|tomorrow|cancel|reschedule|move|shift|baje)\b/i;
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     const body = (await request.json()) as {
       message?: string;
@@ -27,9 +27,9 @@ export async function POST(request: Request) {
     };
 
     const message = body.message?.trim();
-    if (!message) {
+    if (!message || message.length > 8000) {
       return NextResponse.json(
-        { error: "Message is required." },
+        { error: "Enter a message up to 8,000 characters." },
         { status: 400 }
       );
     }
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     const currentTimeIso = body.currentTimeIso || new Date().toISOString();
 
     // Only pre-fetch Google Calendar when the message is schedule-related (keeps normal chat <2s)
-    const googleAuth = await getValidGoogleAccessToken();
+    let googleAuth = CALENDAR_HINT_REGEX.test(message) ? await getValidGoogleAccessToken() : null;
     let todaysMeetings = undefined;
     if (googleAuth && CALENDAR_HINT_REGEX.test(message)) {
       try {
@@ -65,7 +65,10 @@ export async function POST(request: Request) {
     let calendarAction: CalendarActionResult | undefined = undefined;
 
     if (aiResult.calendarIntent) {
-      const action = aiResult.calendarIntent.action || "create";
+      const intent = aiResult.calendarIntent;
+      if (!validIntent(intent)) return NextResponse.json({reply:"Please specify the event title, date and time. No changes were made."});
+      const action = intent.action;
+      if (!googleAuth && !CALENDAR_HINT_REGEX.test(message)) googleAuth = await getValidGoogleAccessToken();
 
       if (!googleAuth) {
         calendarAction = {
@@ -76,7 +79,7 @@ export async function POST(request: Request) {
         };
       } else if (action === "list") {
         try {
-          const events = await listUpcomingCalendarEvents(googleAuth.accessToken, 2);
+          const events = await listUpcomingCalendarEvents(googleAuth.accessToken, 2, intent.startIso && intent.endIso ? {start:intent.startIso,end:intent.endIso} : undefined);
           calendarAction = {
             status: "listed",
             events,
@@ -84,7 +87,7 @@ export async function POST(request: Request) {
             message:
               events.length > 0
                 ? `Found ${events.length} upcoming meeting${events.length === 1 ? "" : "s"}.`
-                : "Your calendar is clear for the next 48 hours, Boss.",
+                : "No events found in that period.",
           };
         } catch (err) {
           calendarAction = {
@@ -100,76 +103,28 @@ export async function POST(request: Request) {
           message:
             "Read-only Google access is active. Grant Calendar write permission to create or modify events.",
         };
-      } else if (action === "delete") {
-        try {
-          const deleted = await deleteCalendarEventByQuery(
-            googleAuth.accessToken,
-            aiResult.calendarIntent.query || aiResult.calendarIntent.title || ""
-          );
-          calendarAction = {
-            status: "deleted",
-            event: deleted,
-            intent: aiResult.calendarIntent,
-            message: `Cancelled "${deleted.summary}" from your Calendar.`,
-          };
-        } catch (err) {
-          calendarAction = {
-            status: "error",
-            intent: aiResult.calendarIntent,
-            message: err instanceof Error ? err.message : "Failed to cancel event.",
-          };
-        }
-      } else if (action === "update") {
-        try {
-          const updated = await updateCalendarEventByQuery(
-            googleAuth.accessToken,
-            aiResult.calendarIntent,
-            timeZone
-          );
-          calendarAction = {
-            status: "updated",
-            event: updated,
-            intent: aiResult.calendarIntent,
-            message: `Updated "${updated.summary}" on your Google Calendar.`,
-          };
-        } catch (err) {
-          calendarAction = {
-            status: "error",
-            intent: aiResult.calendarIntent,
-            message: err instanceof Error ? err.message : "Failed to update event.",
-          };
-        }
       } else {
-        try {
-          const created = await createCalendarEvent(
-            googleAuth.accessToken,
-            aiResult.calendarIntent,
-            timeZone
-          );
-          calendarAction = {
-            status: "created",
-            event: created,
-            intent: aiResult.calendarIntent,
-            message: `Event "${created.summary}" added to your Google Calendar.`,
-          };
-        } catch (err) {
-          calendarAction = {
-            status: "error",
-            intent: aiResult.calendarIntent,
-            message:
-              err instanceof Error
-                ? err.message
-                : "Failed to create calendar event.",
-          };
-        }
+        const events = action === "create" ? [null] : matches(
+          await listUpcomingCalendarEvents(googleAuth.accessToken, 30), intent.query || intent.title || "");
+        const subject = googleAuth.session.subject;
+        const choices = events.slice(0,10).map(event => {
+          const label = [action, event?.summary, event?.start, action !== "delete" && intent.title,
+            action !== "delete" && intent.startIso, action !== "delete" && intent.endIso,
+            action !== "delete" && intent.description, action === "create" && intent.location].filter(Boolean).join(" · ");
+          const ticket = encryptJson({kind:"calendar",subject, intent, event,
+            timeZone, expires:Date.now()+180000});
+          return {label,ticket};
+        });
+        calendarAction = {status:choices.length ? "pending" : "error", choices,
+          message:choices.length ? "Confirm the exact calendar change below." : "No matching event found in the next 30 days. No changes made."};
       }
     }
 
     return NextResponse.json({
-      reply: aiResult.reply,
+      reply: calendarAction?.message || aiResult.reply,
       memoriesToSave: aiResult.memoriesToSave,
       calendarAction,
-      desktopAction: aiResult.desktopAction,
+      desktopAction: null,
     });
   } catch (error) {
     const message =
@@ -177,3 +132,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+export const POST = protectedPost(handle);

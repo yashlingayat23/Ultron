@@ -23,40 +23,33 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.ULTRON_AGENT_PORT || 47823);
 const HOST = "127.0.0.1";
-const VERSION = "1.0.0";
+const VERSION = "2.0.0";
 const IS_WIN = process.platform === "win32";
 const IS_MAC = process.platform === "darwin";
 
 // ---------- Pairing token ----------
 const TOKEN_FILE = path.join(__dirname, ".agent-token");
-function loadToken() {
-  if (process.env.ULTRON_AGENT_TOKEN?.trim()) return process.env.ULTRON_AGENT_TOKEN.trim();
-  try {
-    const saved = fs.readFileSync(TOKEN_FILE, "utf8").trim();
-    if (saved.length >= 16) return saved;
-  } catch {
-    // generate below
-  }
-  const fresh = crypto.randomBytes(18).toString("base64url");
-  fs.writeFileSync(TOKEN_FILE, fresh, { mode: 0o600 });
-  return fresh;
+let paused = false;
+const sessions = new Map();
+let code;
+function rotateCode() {
+  code = crypto.randomBytes(24).toString("base64url");
+  fs.writeFileSync(TOKEN_FILE, code, { mode: 0o600 });
 }
-const TOKEN = loadToken();
+rotateCode();
+setInterval(rotateCode, 600000).unref();
 
 // ---------- Allowed web origins ----------
 const ALLOWED_ORIGINS = new Set(
   [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
-    "https://ultron-vert-psi.vercel.app",
     ...(process.env.ULTRON_ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()),
   ].filter(Boolean)
 );
 function isAllowedOrigin(origin) {
   if (!origin) return false;
-  if (ALLOWED_ORIGINS.has(origin)) return true;
-  // Allow your own Vercel preview deployments for the ultron project
-  return /^https:\/\/ultron[a-z0-9-]*\.vercel\.app$/i.test(origin);
+  return ALLOWED_ORIGINS.has(origin);
 }
 
 // ---------- Helpers ----------
@@ -247,7 +240,7 @@ const handlers = {
 
   async media({ key }) {
     const codes = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_up: 175, volume_down: 174 };
-    const code = codes[String(key)];
+    const code = Object.hasOwn(codes, key) ? codes[key] : undefined;
     if (!code) throw new Error("Unknown media key.");
     const times = key === "volume_up" || key === "volume_down" ? 5 : 1;
     await sendVirtualKey(code, times);
@@ -283,11 +276,9 @@ function send(res, status, body, origin) {
   res.end(JSON.stringify(body));
 }
 
-function tokensMatch(given) {
-  if (typeof given !== "string") return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(TOKEN);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+function validSession(token, origin) {
+  const session = sessions.get(token);
+  return !!session && session.origin === origin && session.until > Date.now();
 }
 
 const server = http.createServer((req, res) => {
@@ -311,7 +302,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (origin && !isAllowedOrigin(origin)) {
+  if (!isAllowedOrigin(origin)) {
     send(res, 403, { ok: false, error: "Origin not allowed." });
     return;
   }
@@ -319,7 +310,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
 
   if (req.method === "GET" && url.pathname === "/health") {
-    const authed = tokensMatch(req.headers["x-ultron-token"]);
+    const authed = validSession(req.headers["x-ultron-token"], origin);
     send(
       res,
       200,
@@ -329,18 +320,28 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (paused) return send(res, 403, {ok:false,error:"Desktop control is paused."}, origin);
   if (req.method === "POST" && url.pathname === "/pair") {
     if (!origin || !isAllowedOrigin(origin)) {
       send(res, 403, { ok: false, error: "Origin not allowed to auto-pair." }, origin);
       return;
     }
-    console.log(`[ultron-agent] ${new Date().toLocaleTimeString()} ✓ Auto-paired with ${origin}`);
-    send(res, 200, { ok: true, token: TOKEN, platform: process.platform }, origin);
-    return;
+    if (req.headers["x-ultron-token"] !== code) return send(res, 401, {ok:false}, origin);
+    rotateCode();
+    for (const [key, session] of sessions) if (session.until <= Date.now()) sessions.delete(key);
+    const token = crypto.randomBytes(32).toString("base64url");
+    sessions.set(token, {origin, until: Date.now() + 12 * 3600000});
+    return send(res, 200, {ok: true, token, version:VERSION}, origin);
+  }
+
+  if (req.method === "POST" && url.pathname === "/revoke") {
+    const token = req.headers["x-ultron-token"];
+    if (validSession(token, origin)) sessions.delete(token);
+    return send(res, 200, {ok: true}, origin);
   }
 
   if (req.method === "POST" && url.pathname === "/action") {
-    if (!tokensMatch(req.headers["x-ultron-token"])) {
+    if (!validSession(req.headers["x-ultron-token"], origin)) {
       send(res, 401, { ok: false, error: "Invalid pairing token." }, origin);
       return;
     }
@@ -352,13 +353,12 @@ const server = http.createServer((req, res) => {
     req.on("end", async () => {
       try {
         const body = JSON.parse(raw || "{}");
-        const handler = handlers[body.type];
+        const handler = Object.hasOwn(handlers, body.type) ? handlers[body.type] : null;
         if (!handler) {
           send(res, 400, { ok: false, error: `Unsupported action "${body.type}".` }, origin);
           return;
         }
         const message = await handler(body);
-        console.log(`[ultron-agent] ${new Date().toLocaleTimeString()} ✓ ${body.type} → ${message}`);
         send(res, 200, { ok: true, message }, origin);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -372,15 +372,36 @@ const server = http.createServer((req, res) => {
   send(res, 404, { ok: false, error: "Not found." }, origin);
 });
 
+function showTray() {
+  const tray = spawn("powershell.exe", ["-NoProfile", "-STA", "-File", path.join(__dirname,"tray.ps1"),String(process.pid)], {
+    windowsHide:true, stdio:["ignore","pipe","inherit"]
+  });
+  tray.on("error", () => console.warn("Windows tray unavailable."));
+  let pending = "";
+  tray.stdout.setEncoding("utf8");
+  tray.stdout.on("data", chunk => {
+    pending += chunk;
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop();
+    for (const line of lines) {
+      if (line === "quit") process.exit(0);
+      if (line === "revoke" || line === "pause") {
+        sessions.clear();
+        rotateCode();
+      }
+      if (line === "pause") paused = true;
+      if (line === "resume") paused = false;
+    }
+  });
+}
+
 server.listen(PORT, HOST, () => {
+  if (IS_WIN && process.argv.includes("--tray")) showTray();
   console.log("");
   console.log("  ULTRON Desktop Agent is online");
   console.log(`  Listening on  http://${HOST}:${PORT}  (local only)`);
   console.log("");
-  console.log("  Pairing token (paste into ULTRON → Desktop Link):");
-  console.log(`  ${TOKEN}`);
-  console.log("");
-  console.log("  Allowed origins:", [...ALLOWED_ORIGINS].join(", "), "+ ultron*.vercel.app previews");
+  console.log("  Read the single-use code from", TOKEN_FILE);
   console.log("  Press Ctrl+C to stop.");
   console.log("");
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { getVoicePrefs } from "./storage";
+import { wakeCommand } from "./validation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 interface SpeechRecognitionAlternativeLike {
@@ -55,6 +57,7 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 export interface UseUltronVoiceOptions {
   speechLang: "en-IN" | "en-US";
   alwaysListen: boolean;
+  wakeWordEnabled?: boolean;
   isBusy?: boolean;
   onCommand: (transcript: string) => void;
 }
@@ -62,6 +65,7 @@ export interface UseUltronVoiceOptions {
 export function useUltronVoice({
   speechLang,
   alwaysListen,
+  wakeWordEnabled = true,
   isBusy = false,
   onCommand,
 }: UseUltronVoiceOptions) {
@@ -95,10 +99,6 @@ export function useUltronVoice({
   const analyserRef = useRef<AnalyserNode | null>(null);
   const rafRef = useRef<number>(0);
 
-  const micStreamRef = useRef<MediaStream | null>(null);
-  const micSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const micAnalyserRef = useRef<AnalyserNode | null>(null);
-
   const isSpeakingRef = useRef(false);
   const isListeningRef = useRef(false);
   const isMeetingRef = useRef(false);
@@ -119,24 +119,10 @@ export function useUltronVoice({
     micArmedRef.current = micArmed;
   }, [micArmed]);
 
-  // Auto-arm always-listening on page open if microphone permission was already granted
-  useEffect(() => {
-    if (!alwaysListen || typeof navigator === "undefined" || !navigator.permissions?.query) {
-      return;
-    }
-    let active = true;
-    navigator.permissions
-      .query({ name: "microphone" as PermissionName })
-      .then((perm) => {
-        if (active && perm.state === "granted") {
-          setMicArmed(true);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [alwaysListen]);
+  const playback = useRef<AbortController | null>(null);
+  const meetingText = useRef("");
+  const wakeUntil = useRef(0);
+  useEffect(() => { meetingText.current = meetingTranscript; }, [meetingTranscript]);
 
   const stopMeter = useCallback(() => {
     if (rafRef.current) {
@@ -146,37 +132,24 @@ export function useUltronVoice({
     setAudioLevel(0);
   }, []);
 
-  const stopMicMeter = useCallback(() => {
-    if (micStreamRef.current) {
-      for (const track of micStreamRef.current.getTracks()) track.stop();
-      micStreamRef.current = null;
-    }
-    micSourceRef.current?.disconnect();
-    micSourceRef.current = null;
-    micAnalyserRef.current = null;
-  }, []);
-
   const startAnalyserMeter = useCallback((analyser: AnalyserNode) => {
     const data = new Uint8Array(analyser.frequencyBinCount);
+    let last = 0;
     const tick = () => {
       analyser.getByteFrequencyData(data);
       let sum = 0;
       for (let i = 0; i < data.length; i++) sum += data[i];
       const avg = sum / data.length / 255;
-      setAudioLevel(Math.min(1, avg * 2.4));
+      if (performance.now() - last > 80) { setAudioLevel(Math.min(1, avg * 2.4)); last = performance.now(); }
       rafRef.current = requestAnimationFrame(tick);
     };
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(tick);
   }, []);
 
-  // Do not open a concurrent getUserMedia stream during SpeechRecognition:
-  // Android Chrome & many Windows drivers give SpeechRecognition silence if two audio captures compete.
-  const startMicMeter = useCallback(async () => {
-    return;
-  }, []);
-
   const stopSpeaking = useCallback(() => {
+    playback.current?.abort();
+    playback.current = null;
     if (audioElRef.current) {
       audioElRef.current.pause();
       audioElRef.current.currentTime = 0;
@@ -199,33 +172,34 @@ export function useUltronVoice({
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = speechLang;
-        utter.rate = 1.05;
+        utter.rate = getVoicePrefs().rate || 1;
         utter.pitch = 0.88;
 
         isSpeakingRef.current = true;
         setIsSpeaking(true);
 
+        let lastFrame = 0;
         let pulsePhase = 0;
         const pulse = () => {
           if (!isSpeakingRef.current) return;
-          pulsePhase += 0.18;
+          if (performance.now() - lastFrame < 80) { rafRef.current = requestAnimationFrame(pulse); return; }
+          lastFrame = performance.now();
+          pulsePhase += 0.5;
           setAudioLevel(0.35 + Math.abs(Math.sin(pulsePhase)) * 0.45);
           rafRef.current = requestAnimationFrame(pulse);
         };
         rafRef.current = requestAnimationFrame(pulse);
 
         const done = () => {
-          isSpeakingRef.current = false;
-          setIsSpeaking(false);
-          stopMeter();
           resolve("browser");
         };
+        playback.current?.signal.addEventListener("abort", done, {once:true});
         utter.onend = done;
         utter.onerror = done;
         window.speechSynthesis.speak(utter);
       });
     },
-    [speechLang, stopMeter]
+    [speechLang]
   );
 
   const speak = useCallback(
@@ -234,6 +208,10 @@ export function useUltronVoice({
       if (!cleaned) return "none";
 
       stopSpeaking();
+      const session = new AbortController();
+      playback.current = session;
+      isSpeakingRef.current = true;
+      setIsSpeaking(true);
       try {
         continuousRecRef.current?.abort();
       } catch {
@@ -241,12 +219,15 @@ export function useUltronVoice({
       }
 
       try {
+        if (cleaned.length > 2500 || getVoicePrefs().engine === "browser" || !navigator.onLine) return await speakWithBrowserFallback(cleaned);
         const res = await fetch("/api/tts", {
+          signal:session.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: cleaned }),
         });
 
+        if (session.signal.aborted) return "none";
         if (!res.ok) {
           return await speakWithBrowserFallback(cleaned);
         }
@@ -256,6 +237,7 @@ export function useUltronVoice({
           audioElRef.current.crossOrigin = "anonymous";
         }
         const audio = audioElRef.current;
+        audio.playbackRate = getVoicePrefs().rate || 1;
 
         if (!audioCtxRef.current) {
           const AudioCtx =
@@ -266,6 +248,7 @@ export function useUltronVoice({
         if (audioCtxRef.current.state === "suspended") {
           await audioCtxRef.current.resume().catch(() => undefined);
         }
+        if (session.signal.aborted) return "none";
         if (!sourceNodeRef.current) {
           sourceNodeRef.current = audioCtxRef.current.createMediaElementSource(audio);
           analyserRef.current = audioCtxRef.current.createAnalyser();
@@ -286,6 +269,7 @@ export function useUltronVoice({
           audio.src = objectUrl;
 
           const reader = res.body.getReader();
+          session.signal.addEventListener("abort", () => void reader.cancel().catch(() => {}), {once:true});
           mediaSource.addEventListener(
             "sourceopen",
             async () => {
@@ -321,13 +305,14 @@ export function useUltronVoice({
                   mediaSource.endOfStream();
                 }
               } catch {
-                // Ignore stream abort
+                if (!session.signal.aborted) audio.dispatchEvent(new Event("error"));
               }
             },
             { once: true }
           );
         } else {
           const blob = await res.blob();
+          if (session.signal.aborted) return "none";
           objectUrl = URL.createObjectURL(blob);
           audio.src = objectUrl;
         }
@@ -338,24 +323,39 @@ export function useUltronVoice({
           startAnalyserMeter(analyserRef.current);
         }
 
-        await new Promise<void>((resolve) => {
-          const finish = () => {
-            audio.removeEventListener("ended", finish);
-            audio.removeEventListener("error", finish);
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-            isSpeakingRef.current = false;
-            setIsSpeaking(false);
-            stopMeter();
-            resolve();
-          };
-          audio.addEventListener("ended", finish);
-          audio.addEventListener("error", finish);
-          audio.play().catch(finish);
+        const played = await new Promise<boolean>((resolve) => {
+          const success = () => finish(true);
+          const failed = () => finish(false);
+          const timer = setTimeout(failed, 180000);
+          function finish(ok:boolean) {
+            clearTimeout(timer);
+            audio.removeEventListener("ended", success);
+            audio.removeEventListener("error", failed);
+            session.signal.removeEventListener("abort", failed);
+            URL.revokeObjectURL(objectUrl);
+            resolve(ok);
+          }
+          session.signal.addEventListener("abort", failed, {once:true});
+          audio.addEventListener("ended", success);
+          audio.addEventListener("error", failed);
+          audio.play().catch(failed);
         });
-
+        if (session.signal.aborted) return "none";
+        if (!played) {
+          audio.pause();
+          stopMeter();
+          return await speakWithBrowserFallback(cleaned);
+        }
         return "elevenlabs";
       } catch {
+        if (session.signal.aborted) return "none";
         return await speakWithBrowserFallback(cleaned);
+      } finally {
+        if (playback.current === session) {
+          isSpeakingRef.current = false;
+          setIsSpeaking(false);
+          stopMeter();
+        }
       }
     },
     [speakWithBrowserFallback, startAnalyserMeter, stopMeter, stopSpeaking]
@@ -363,6 +363,7 @@ export function useUltronVoice({
 
   // Stop listening (also disarms hands-free loop until tapped again)
   const stopListening = useCallback(() => {
+    wakeUntil.current = 0;
     setMicArmed(false);
     try {
       activeRecRef.current?.stop();
@@ -375,12 +376,11 @@ export function useUltronVoice({
       // ignore
     }
     continuousRecRef.current = null;
-    stopMicMeter();
     stopMeter();
     isListeningRef.current = false;
     setIsListening(false);
     setInterimTranscript("");
-  }, [stopMeter, stopMicMeter]);
+  }, [stopMeter]);
 
   // Start listening: in Always-Listen mode arms the continuous loop; otherwise captures one command
   const startListening = useCallback(() => {
@@ -421,7 +421,7 @@ export function useUltronVoice({
     setInterimTranscript("");
 
     let finalBuffer = "";
-    let latestTranscript = "";
+
 
     rec.onstart = () => {
       isListeningRef.current = true;
@@ -439,7 +439,7 @@ export function useUltronVoice({
           interim += text;
         }
       }
-      latestTranscript = (finalBuffer + interim).trim();
+      const latestTranscript = (finalBuffer + interim).trim();
       setInterimTranscript(latestTranscript);
       if (latestTranscript) {
         setAudioLevel(0.45);
@@ -448,7 +448,7 @@ export function useUltronVoice({
 
     rec.onerror = (event) => {
       if (event.error === "language-not-supported" && rec.lang !== "en-US") {
-        rec.lang = "en-US";
+        setVoiceError("This language is unavailable. Switch to EN-US and retry.");
         return;
       }
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
@@ -465,15 +465,14 @@ export function useUltronVoice({
     };
 
     rec.onend = () => {
-      stopMicMeter();
       stopMeter();
       isListeningRef.current = false;
       setIsListening(false);
       activeRecRef.current = null;
 
-      const submitted = (finalBuffer.trim() || latestTranscript).trim();
+      const submitted = finalBuffer.trim();
       setInterimTranscript("");
-      if (submitted && !submittedForTurnRef.current) {
+      if (submitted && !submittedForTurnRef.current && !isMeetingRef.current) {
         submittedForTurnRef.current = true;
         onCommandRef.current(submitted);
       }
@@ -484,13 +483,12 @@ export function useUltronVoice({
       isListeningRef.current = true;
       setIsListening(true);
     } catch {
-      stopMicMeter();
       stopMeter();
       isListeningRef.current = false;
       setIsListening(false);
       setVoiceError("Could not start microphone. Tap again to retry.");
     }
-  }, [alwaysListen, speechLang, stopMeter, stopMicMeter, stopSpeaking]);
+  }, [alwaysListen, speechLang, stopMeter, stopSpeaking]);
 
   // Hands-free Always-Listening continuous loop (no wake phrase required)
   useEffect(() => {
@@ -512,12 +510,12 @@ export function useUltronVoice({
       if (!isMeetingRecording && !isSpeaking && !activeRecRef.current) {
         isListeningRef.current = false;
         setIsListening(false);
-        stopMicMeter();
         stopMeter();
       }
       return;
     }
 
+    let failures = 0;
     let cancelled = false;
     let restartTimer: ReturnType<typeof setTimeout> | null = null;
     let activeLang: string = speechLang;
@@ -545,7 +543,7 @@ export function useUltronVoice({
       rec.interimResults = true;
       continuousRecRef.current = rec;
 
-      let latestInterim = "";
+
       let committed = false;
 
       rec.onstart = () => {
@@ -554,21 +552,30 @@ export function useUltronVoice({
       };
 
       rec.onresult = (event) => {
+        if (cancelled || isSpeakingRef.current || isMeetingRef.current) return;
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
           const text = (result[0]?.transcript || "").trim();
           if (result.isFinal) {
-            latestInterim = "";
+
             setInterimTranscript("");
             if (text.length >= 2 && !committed) {
+              const command = wakeWordEnabled && Date.now() > wakeUntil.current ? wakeCommand(text) : text;
+              if (command === null) continue;
+              if (!command) {
+                wakeUntil.current = Date.now() + 8000;
+                setInterimTranscript("Listening for your command…");
+                continue;
+              }
+              wakeUntil.current = 0;
               committed = true;
               try {
                 rec.abort();
               } catch {
                 // ignore
               }
-              onCommandRef.current(text);
+              onCommandRef.current(command);
               return;
             }
           } else {
@@ -577,7 +584,7 @@ export function useUltronVoice({
         }
         const cleaned = interim.trim();
         if (cleaned) {
-          latestInterim = cleaned;
+
           setInterimTranscript(cleaned);
           setAudioLevel(0.42);
         }
@@ -599,20 +606,15 @@ export function useUltronVoice({
           setMicArmed(false);
           cancelled = true;
         } else if (event.error === "network") {
-          setVoiceError("Speech recognition network error. Retrying...");
+          failures++;
+          if (failures >= 4) { cancelled = true; setMicArmed(false); }
+          setVoiceError(cancelled ? "Speech service unavailable. Tap to retry." : "Speech service unavailable. Retrying…");
         }
       };
 
       rec.onend = () => {
         setInterimTranscript("");
         setAudioLevel(0);
-
-        // If recognition ended with pending interim speech (common on mobile) and didn't commit yet
-        if (!committed && latestInterim.length >= 2 && !cancelled) {
-          committed = true;
-          onCommandRef.current(latestInterim);
-          return;
-        }
 
         if (
           !cancelled &&
@@ -622,7 +624,7 @@ export function useUltronVoice({
           !isSpeakingRef.current &&
           !isBusyRef.current
         ) {
-          restartTimer = setTimeout(startContinuous, isAndroidOrMobile ? 220 : 300);
+          restartTimer = setTimeout(startContinuous, failures ? 1000 * failures : isAndroidOrMobile ? 220 : 300);
         } else {
           isListeningRef.current = false;
           setIsListening(false);
@@ -632,7 +634,8 @@ export function useUltronVoice({
       try {
         rec.start();
       } catch {
-        restartTimer = setTimeout(startContinuous, 700);
+        if (++failures < 4) restartTimer = setTimeout(startContinuous, 700 * failures);
+        else { setMicArmed(false); setVoiceError("Microphone unavailable."); }
       }
     };
 
@@ -650,14 +653,13 @@ export function useUltronVoice({
     };
   }, [
     alwaysListen,
+    wakeWordEnabled,
     micArmed,
     speechLang,
     isMeetingRecording,
     isSpeaking,
     isBusy,
-    startMicMeter,
     stopMeter,
-    stopMicMeter,
   ]);
 
   // Meeting Mode: continuous speaker-call capture
@@ -671,16 +673,18 @@ export function useUltronVoice({
     setVoiceError(null);
     stopSpeaking();
     try {
+      if (activeRecRef.current) activeRecRef.current.onend = null;
       activeRecRef.current?.abort();
+      activeRecRef.current = null;
       continuousRecRef.current?.abort();
     } catch {
       // ignore
     }
 
+    meetingText.current = "";
     setMeetingTranscript("");
     isMeetingRef.current = true;
     setIsMeetingRecording(true);
-    void startMicMeter();
 
     const launchMeetingRec = () => {
       if (!isMeetingRef.current) return;
@@ -707,57 +711,74 @@ export function useUltronVoice({
           }
         }
         if (finals) {
-          setMeetingTranscript((prev) => prev + finals);
+          meetingText.current += finals;
+          setMeetingTranscript(meetingText.current);
         }
         setInterimTranscript(interim.trim());
       };
 
       rec.onerror = (event) => {
-        if (event.error === "not-allowed") {
-          setVoiceError("Microphone permission denied.");
+        if (!["no-speech","aborted"].includes(event.error)) {
+          setVoiceError("Meeting microphone error — " + event.error);
           isMeetingRef.current = false;
           setIsMeetingRecording(false);
-          stopMicMeter();
           stopMeter();
         }
       };
 
       rec.onend = () => {
         if (isMeetingRef.current) {
-          setTimeout(launchMeetingRec, 250);
+          setTimeout(() => { if (meetingRecRef.current === rec) launchMeetingRec(); }, 250);
         }
       };
 
       try {
         rec.start();
       } catch {
-        // ignore
+        isMeetingRef.current = false;
+        setIsMeetingRecording(false);
+        setVoiceError("Could not start meeting microphone.");
       }
     };
 
     launchMeetingRec();
-  }, [speechLang, startMicMeter, stopMeter, stopMicMeter, stopSpeaking]);
+  }, [speechLang, stopMeter, stopSpeaking]);
 
-  const stopMeetingMode = useCallback(() => {
+  const stopMeetingMode = useCallback(async () => {
     isMeetingRef.current = false;
+    const rec = meetingRecRef.current;
+    if (rec) {
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, 2000);
+        rec.onend = () => { clearTimeout(timer); resolve(); };
+        try { rec.stop(); } catch { clearTimeout(timer); resolve(); }
+      });
+      rec.onresult = null;
+      rec.onend = null;
+      meetingRecRef.current = null;
+    }
     setIsMeetingRecording(false);
     setInterimTranscript("");
-    stopMicMeter();
     stopMeter();
-    try {
-      meetingRecRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    meetingRecRef.current = null;
-  }, [stopMeter, stopMicMeter]);
+    return meetingText.current;
+  }, [stopMeter]);
 
   useEffect(() => {
     return () => {
-      stopMicMeter();
-      stopMeter();
+      isMeetingRef.current = false;
+      for (const rec of [meetingRecRef.current, activeRecRef.current]) {
+        if (!rec) continue;
+        rec.onend = rec.onresult = rec.onerror = null;
+        try { rec.abort(); } catch {}
+      }
+      meetingRecRef.current = activeRecRef.current = null;
+      stopSpeaking();
+      void audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
+      sourceNodeRef.current = null;
+      audioElRef.current = null;
     };
-  }, [stopMeter, stopMicMeter]);
+  }, [stopSpeaking]);
 
   return {
     speechSupported,

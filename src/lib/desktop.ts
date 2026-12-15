@@ -44,22 +44,19 @@ const SETTINGS_KEY = "ultron_desktop_link_v1";
 export const DEFAULT_AGENT_URL = "http://127.0.0.1:47823";
 
 export function normalizeAgentUrl(raw?: string): string {
-  const cleaned = (raw || "").trim().replace(/[./\s]+$/, "");
-  if (!cleaned) return DEFAULT_AGENT_URL;
-  const withProto = /^https?:\/\//i.test(cleaned) ? cleaned : `http://${cleaned}`;
-  try {
-    const parsed = new URL(withProto);
-    if (!parsed.hostname) return DEFAULT_AGENT_URL;
-    return `${parsed.protocol}//${parsed.host}`;
-  } catch {
-    return DEFAULT_AGENT_URL;
+  const value = raw?.trim() || DEFAULT_AGENT_URL;
+  const url = new URL(value.includes("://") ? value : "http://" + value);
+  if (!["127.0.0.1", "localhost"].includes(url.hostname) || url.protocol !== "http:" ||
+      url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("Use a local laptop agent URL.");
   }
+  return url.origin;
 }
 
 export function getDesktopLink(): DesktopLinkSettings {
   if (typeof window === "undefined") return { url: DEFAULT_AGENT_URL, token: "" };
   try {
-    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    const raw = window.sessionStorage.getItem(SETTINGS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DesktopLinkSettings>;
       return {
@@ -74,7 +71,7 @@ export function getDesktopLink(): DesktopLinkSettings {
 }
 
 export function saveDesktopLink(settings: DesktopLinkSettings): void {
-  window.localStorage.setItem(
+  window.sessionStorage.setItem(
     SETTINGS_KEY,
     JSON.stringify({
       url: normalizeAgentUrl(settings.url),
@@ -90,7 +87,7 @@ export async function pingDesktopAgent(
   try {
     const res = await fetch(`${settings.url}/health`, {
       headers: settings.token ? { "X-Ultron-Token": settings.token } : {},
-      signal: AbortSignal.timeout(3500),
+      redirect:"error", signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return { online: false, paired: false };
     const data = (await res.json()) as { paired?: boolean; platform?: string };
@@ -109,51 +106,25 @@ function isLoopbackUrl(url: string): boolean {
   return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(url);
 }
 
-export async function autoPairDesktopAgent(
-  url = getDesktopLink().url
-): Promise<{ online: boolean; paired: boolean; platform?: string }> {
-  const current = getDesktopLink();
-  const normalized = normalizeAgentUrl(url);
+export async function pairDesktopAgent(raw: string, code: string) {
+  const url = normalizeAgentUrl(raw);
+  const res = await fetch(url + "/pair", {method:"POST", redirect:"error",
+    headers: {"X-Ultron-Token":code.trim()}, signal:AbortSignal.timeout(3500)});
+  if (!res.ok) throw new Error("Check the current code and allowed site.");
+  const data = await res.json();
+  if (data.version !== "2.0.0" || typeof data.token !== "string" || !data.token) throw new Error("Restart the updated desktop agent before pairing.");
+  saveDesktopLink({url, token:data.token});
+}
 
-  // On a phone, 127.0.0.1 points to the phone itself, not the laptop
-  if (isMobileBrowser() && isLoopbackUrl(normalized)) {
-    return { online: false, paired: false };
+export async function disconnectDesktop() {
+  const {url, token} = getDesktopLink();
+  window.sessionStorage.removeItem(SETTINGS_KEY);
+  window.localStorage.removeItem(SETTINGS_KEY);
+  if (token) {
+    const response = await fetch(url + "/revoke", {method:"POST", redirect:"error",
+      headers: {"X-Ultron-Token":token}, signal:AbortSignal.timeout(3500)});
+    if (!response.ok) throw new Error("Revocation failed.");
   }
-
-  const candidates = Array.from(new Set([normalized, DEFAULT_AGENT_URL]));
-
-  for (const targetUrl of candidates) {
-    const status = await pingDesktopAgent({ url: targetUrl, token: current.token });
-    if (status.online && status.paired) {
-      if (targetUrl !== current.url) {
-        saveDesktopLink({ url: targetUrl, token: current.token });
-      }
-      return status;
-    }
-    if (!status.online) continue;
-
-    try {
-      const res = await fetch(`${targetUrl}/pair`, {
-        method: "POST",
-        signal: AbortSignal.timeout(3500),
-      });
-      if (!res.ok) return { online: true, paired: false };
-      const data = (await res.json()) as {
-        ok?: boolean;
-        token?: string;
-        platform?: string;
-      };
-      if (data.ok && data.token) {
-        saveDesktopLink({ url: targetUrl, token: data.token });
-        return { online: true, paired: true, platform: data.platform };
-      }
-    } catch {
-      // try next candidate
-    }
-    return { online: true, paired: false };
-  }
-
-  return { online: false, paired: false };
 }
 
 function tryBrowserFallback(action: DesktopAction): DesktopActionResult | null {
@@ -187,6 +158,7 @@ function tryBrowserFallback(action: DesktopAction): DesktopActionResult | null {
   }
 
   if (!targetUrl) return null;
+  if (!/^https?:\/\//i.test(targetUrl)) return null;
   window.open(targetUrl, "_blank", "noopener,noreferrer");
   return { ok: true, action, message: msg };
 }
@@ -194,7 +166,7 @@ function tryBrowserFallback(action: DesktopAction): DesktopActionResult | null {
 export async function runDesktopAction(
   action: DesktopAction
 ): Promise<DesktopActionResult> {
-  let settings = getDesktopLink();
+  const settings = getDesktopLink();
 
   const onMobileLoopback = isMobileBrowser() && isLoopbackUrl(settings.url);
 
@@ -206,35 +178,12 @@ export async function runDesktopAction(
       action,
       message: `You're on mobile, Boss — desktop actions (${describeDesktopAction(
         action
-      )}) only run on your Windows laptop unless you add a remote tunnel URL in Link Laptop.`,
+      )}) only run on your Windows laptop with an active pairing.`,
     };
   }
 
-  if (!settings.token) {
-    const paired = await autoPairDesktopAgent(settings.url);
-    if (paired.paired) {
-      settings = getDesktopLink();
-    }
-  }
-
-  const isRemoteHttps =
-    typeof window !== "undefined" &&
-    window.location.protocol === "https:" &&
-    settings.url.startsWith("http://");
-
-  const offlineHint = isRemoteHttps
-    ? "Can't reach the laptop agent from this HTTPS page. Make sure `npm run agent:install` ran, then allow 'Local network access' in your browser's site permissions (icon left of URL) or lower Brave Shields."
-    : "I can't reach your laptop agent, Boss. Run `npm run agent:install` once so it stays active automatically.";
-
-  if (!settings.token) {
-    const fallback = tryBrowserFallback(action);
-    if (fallback) return fallback;
-    return {
-      ok: false,
-      action,
-      message: offlineHint,
-    };
-  }
+  const offlineHint = "Link your laptop with the current pairing code and check the local agent.";
+  if (!settings.token) return tryBrowserFallback(action) ?? {ok:false, action, message:offlineHint};
 
   const postAction = async (token: string) =>
     fetch(`${settings.url}/action`, {
@@ -244,26 +193,17 @@ export async function runDesktopAction(
         "X-Ultron-Token": token,
       },
       body: JSON.stringify(action),
-      signal: AbortSignal.timeout(6000),
+      redirect:"error", signal: AbortSignal.timeout(6000),
     });
 
   try {
-    let res = await postAction(settings.token);
-    if (res.status === 401) {
-      const rePaired = await autoPairDesktopAgent(settings.url);
-      if (rePaired.paired) {
-        settings = getDesktopLink();
-        res = await postAction(settings.token);
-      }
-    }
+    const res = await postAction(settings.token);
     const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
     if (!res.ok || !data.ok) {
       return { ok: false, action, message: data.error || "Desktop agent refused the command." };
     }
     return { ok: true, action, message: data.message || "Done." };
   } catch {
-    const fallback = tryBrowserFallback(action);
-    if (fallback) return fallback;
     return {
       ok: false,
       action,
@@ -317,7 +257,13 @@ function stripWake(text: string): string {
 
 export function parseDesktopCommand(raw: string): DesktopAction | null {
   const text = stripWake(raw);
-  if (!text) return null;
+  if (!text || /[?？]/.test(raw) || /\b(do not|don['’]?t|never|not|mat|nahi|nahin|avoid|without|should|would|could|why|what|how|when|if|explain)\b/.test(text)) return null;
+  const dictation = raw.replace(/^\s*(?:(?:hey\s+)?ultron[,\s]+)?(?:please\s+)?(?:type(?:\s+karo)?|likho)\s+/i, "");
+  if (raw !== dictation && dictation.trim()) return {type:"type_text", text:dictation.trim()};
+  if (/^write\b/.test(text)) return null;
+  if (/^youtube (kholo|khol do|open karo)$/.test(text)) return {type:"open_url", url:"https://www.youtube.com"};
+  if (!/^(?:open|start|launch|run|close|exit|quit|kill|go to|visit|search|google|look up|play|find|youtube|new|naya|lock|mute|unmute|pause|resume|volume|increase|decrease|next|previous|awaaz|agla|pichla|gaana|kholo|chrome|notepad|calculator)\b/.test(text)
+      && !/(?:kholo|khol do|karo|kar do|chalao|badhao|roko|lagao)$/.test(text)) return null;
 
   // Google search: "search for X on google", "google X", "X google pe search karo"
   const looksLikeOpen = /^google\s/.test(text) && OPEN_VERBS.test(text);
@@ -365,10 +311,6 @@ export function parseDesktopCommand(raw: string): DesktopAction | null {
       if (new RegExp(`\\b${name}\\b`).test(text)) return { type: "open_url", url };
     }
   }
-
-  // Type text: "type hello world", "likho hello world"
-  m = text.match(/^(?:type|write|likho|type\s+karo)\s+(.+)$/);
-  if (m) return { type: "type_text", text: raw.replace(/^.*?\b(type|write|likho)\b\s*/i, "").trim() };
 
   // Media / volume / lock
   if (/\b(volume\s+up|increase\s+volume|awaaz\s+badhao|volume\s+badhao)\b/.test(text))
@@ -432,4 +374,13 @@ export function describeDesktopAction(action: DesktopAction): string {
     case "lock_screen":
       return "Locking screen";
   }
+}
+
+export function parseDesktopSteps(text: string): DesktopAction[] {
+  const parts = /^(type|likho|search|google)\s/i.test(text) ? [text] :
+    text.split(/\s+(?:and then|then|phir|aur phir)\s+/i);
+  if (parts.length > 5) return [];
+  const steps = parts.map(parseDesktopCommand);
+  if (steps.some(step => !step)) return [];
+  return steps as DesktopAction[];
 }

@@ -1,6 +1,7 @@
+import { protectedPost } from "@/lib/server/guard";
 import { NextResponse } from "next/server";
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
     const voiceId = process.env.ELEVENLABS_VOICE_ID?.trim();
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
             use_speaker_boost: true,
           },
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.any([request.signal,AbortSignal.timeout(30000)]),
       });
     };
 
@@ -92,3 +93,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = protectedPost(handle);

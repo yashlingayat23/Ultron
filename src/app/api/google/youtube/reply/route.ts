@@ -1,3 +1,4 @@
+import { protectedPost } from "@/lib/server/guard";
 import { NextResponse } from "next/server";
 import { postYouTubeCommentReply } from "@/lib/server/google-apis";
 import {
@@ -5,7 +6,7 @@ import {
   getValidGoogleAccessToken,
 } from "@/lib/server/google-oauth";
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   const auth = await getValidGoogleAccessToken();
   if (!auth) {
     return NextResponse.json(
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
       approved?: boolean;
     };
 
-    if (!body.approved) {
+    if (body.approved !== true) {
       return NextResponse.json(
         { error: "Explicit Boss approval is required before posting." },
         { status: 400 }
@@ -62,3 +63,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = protectedPost(handle);

@@ -1,3 +1,4 @@
+import { protectedPost } from "@/lib/server/guard";
 import { NextResponse } from "next/server";
 import { assistYouTube } from "@/lib/server/gemini";
 import type {
@@ -6,7 +7,7 @@ import type {
   YouTubeVideoItem,
 } from "@/lib/types";
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     const body = (await request.json()) as {
       channel?: YouTubeChannelStats;
@@ -40,3 +41,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = protectedPost(handle);

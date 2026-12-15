@@ -20,6 +20,7 @@ export const YOUTUBE_WRITE_SCOPE =
   "https://www.googleapis.com/auth/youtube.force-ssl";
 
 export interface StoredGoogleSession {
+  subject: string;
   accessToken: string;
   refreshToken?: string;
   expiresAt: number; // epoch ms
@@ -72,7 +73,11 @@ export async function readGoogleSession(): Promise<StoredGoogleSession | null> {
   const store = await cookies();
   const raw = store.get(GOOGLE_SESSION_COOKIE)?.value;
   if (!raw) return null;
-  return decryptJson<StoredGoogleSession>(raw);
+  const session = decryptJson<StoredGoogleSession>(raw);
+  const owner = process.env.ULTRON_OWNER_EMAIL?.trim().toLowerCase();
+  if (!session?.subject || !session.email || (owner && session.email !== owner) ||
+      (!owner && process.env.NODE_ENV === "production")) return null;
+  return session;
 }
 
 export async function writeGoogleSession(
@@ -100,7 +105,7 @@ export function sessionToStatus(
 ): GoogleAuthStatus {
   const scopes = session?.scopes ?? [];
   return {
-    connected: Boolean(session?.accessToken),
+    connected: Boolean(session?.accessToken && (session.refreshToken || session.expiresAt > Date.now())),
     configured: isGoogleOAuthConfigured(),
     redirectUri,
     email: session?.email,
@@ -148,6 +153,7 @@ export async function getValidGoogleAccessToken(): Promise<{
   });
 
   if (!res.ok) {
+    if (res.status === 400) await clearGoogleSession();
     return null;
   }
 

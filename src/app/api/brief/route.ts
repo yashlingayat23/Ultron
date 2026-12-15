@@ -1,3 +1,4 @@
+import { protectedPost } from "@/lib/server/guard";
 import { NextResponse } from "next/server";
 import { generateMorningBrief } from "@/lib/server/gemini";
 import {
@@ -12,7 +13,7 @@ import type {
   YouTubeChannelStats,
 } from "@/lib/types";
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     const body = (await request.json()) as {
       watchlist?: WatchlistStock[];
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
 
     const timeZone = body.timeZone || "Asia/Kolkata";
     const watchlist =
-      Array.isArray(body.watchlist) && body.watchlist.length > 0
+      Array.isArray(body.watchlist)
         ? body.watchlist
         : [
             { symbol: "NIFTY 50", name: "Nifty 50 Index", exchange: "NSE" },
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
     if (auth) {
       const [calResult, ytResult] = await Promise.allSettled([
         fetchTodaysCalendarEvents(auth.accessToken, timeZone),
-        fetchYouTubeOverview(auth.accessToken),
+        fetchYouTubeOverview(auth.accessToken, true),
       ]);
       if (calResult.status === "fulfilled") {
         calendarEvents = calResult.value;
@@ -70,3 +71,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = protectedPost(handle);

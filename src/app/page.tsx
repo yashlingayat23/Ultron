@@ -23,17 +23,17 @@ import {
 import { DesktopLinkModal } from "@/components/DesktopLinkModal";
 import { UltronCore } from "@/components/UltronCore";
 import {
-  autoPairDesktopAgent,
+  pingDesktopAgent,
+  getDesktopLink,
   describeDesktopAction,
-  parseDesktopCommand,
+  parseDesktopSteps,
   runDesktopAction,
-  type DesktopAction,
 } from "@/lib/desktop";
 import {
   DEFAULT_VOICE_PREFS,
   addOrUpdateMemories,
   clearChatHistory,
-  getChatHistory,
+  getChatHistory, archive, saveDraft, readDraft, historyFor,
   getMemories,
   getRelevantMemories,
   getVoicePrefs,
@@ -62,6 +62,7 @@ export default function HomePage() {
   const [desktopPaired, setDesktopPaired] = useState(false);
 
   // Meeting Mode UI state
+  const [past,setPast] = useState<MeetingSummaryData[]>([]);
   const [meetingTitle, setMeetingTitle] = useState("");
   const [meetingPanelOpen, setMeetingPanelOpen] = useState(false);
   const [meetingSummary, setMeetingSummary] =
@@ -78,23 +79,24 @@ export default function HomePage() {
 
   useEffect(() => {
     const id = requestAnimationFrame(() => {
+      setPast(historyFor("meetings"));
       setMessages(getChatHistory());
       setPrefs(getVoicePrefs());
       setMemoryCount(getMemories().length);
     });
 
     const syncDesktopLink = () => {
-      void autoPairDesktopAgent().then((res) =>
+      if (!getDesktopLink().token) return;
+      void pingDesktopAgent().then((res) =>
         setDesktopPaired(res.online && res.paired)
       );
     };
     syncDesktopLink();
 
-    const intervalId = setInterval(syncDesktopLink, 10_000);
+    window.localStorage.removeItem("ultron_desktop_link_v1");
     window.addEventListener("focus", syncDesktopLink);
     return () => {
       cancelAnimationFrame(id);
-      clearInterval(intervalId);
       window.removeEventListener("focus", syncDesktopLink);
     };
   }, []);
@@ -119,10 +121,21 @@ export default function HomePage() {
     ((text: string) => Promise<"elevenlabs" | "browser" | "none">) | null
   >(null);
 
+  const busy = useRef(false);
+  const turn = useRef<AbortController | null>(null);
+  const stopAudio = useRef<() => void>(() => {});
+  const onLink = useCallback((online:boolean,paired:boolean) => setDesktopPaired(online && paired), []);
+  useEffect(() => () => turn.current?.abort(), []);
+
   const sendToUltron = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
-      if (!text || isThinking) return;
+      if (!text || busy.current) return;
+      busy.current = true;
+      setIsThinking(true);
+      stopAudio.current();
+      const controller = new AbortController();
+      turn.current = controller;
 
       const userMsg: ChatMessage = {
         id: crypto.randomUUID(),
@@ -131,55 +144,49 @@ export default function HomePage() {
         timestamp: new Date().toISOString(),
       };
 
-      const nextHistory = [...messagesRef.current, userMsg];
+      const nextHistory = [...messagesRef.current, userMsg].slice(-59);
       setMessages(nextHistory);
       saveChatHistory(nextHistory);
       setInput("");
 
-      // 1. Instant local fast-path for desktop commands (<50ms, skips Gemini roundtrip)
-      const fastAction = parseDesktopCommand(text);
-      if (fastAction) {
-        const res = await runDesktopAction(fastAction);
-        const replyText = res.ok
-          ? `${res.message} Done, Boss.`
-          : res.message;
-
-        let ttsSource: "elevenlabs" | "browser" | "none" = "none";
-        if (prefs.autoSpeak && speakRef.current) {
-          ttsSource = await speakRef.current(replyText);
-        }
-
-        const assistantMsg: ChatMessage = {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: replyText,
-          timestamp: new Date().toISOString(),
-          desktopAction: {
-            label: describeDesktopAction(fastAction),
-            ok: res.ok,
-            message: res.message,
-          },
-          ttsSource,
-        };
-        const finalMessages = [...nextHistory, assistantMsg];
-        setMessages(finalMessages);
-        saveChatHistory(finalMessages);
-        return;
-      }
-
-      // 2. Gemini Brain
-      setIsThinking(true);
       try {
+        const web = /^(?:web|research)\s+/i.test(text);
+        const steps = web ? [] : parseDesktopSteps(text);
+        if (steps.length) {
+          const results = [];
+          for (const step of steps) {
+            const sensitive = steps.length > 1 || ["close_app","type_text","lock_screen","media","open_url","new_tab"].includes(step.type);
+            const detail = step.type === "type_text" ? "Type into the focused window in 3 seconds?\n" + step.text :
+              describeDesktopAction(step) + " " + (step.type === "new_tab" ? step.url || "" : "");
+            const approved = !sensitive || window.confirm(detail);
+            if (approved && step.type === "type_text") await new Promise(resolve => setTimeout(resolve,3000));
+            if (controller.signal.aborted) return;
+            const outcome = approved ? await runDesktopAction(step) : {ok:false,message:"Cancelled."};
+            if (controller.signal.aborted) return;
+            results.push(outcome);
+            if (!outcome.ok) break;
+          }
+          const result = {ok:results.every(r=>r.ok),message:results.map(r=>r.message).join(" ")};
+          const answer: ChatMessage = {id:crypto.randomUUID(),role:"assistant",content:result.message,
+            timestamp:new Date().toISOString(),desktopAction:{label:steps.slice(0,results.length).map(describeDesktopAction).join(" → "),...result}};
+          const final = [...nextHistory,answer];
+          messagesRef.current = final;
+          setMessages(final);
+          saveChatHistory(final);
+          if (prefs.autoSpeak) void speakRef.current?.(result.message);
+          return;
+        }
         const relevantMemories = getRelevantMemories(text, 12);
         const timeZone =
           Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
 
-        const res = await fetch("/api/chat", {
+        const res = await fetch(web ? "/api/research" : "/api/chat", {
+          signal:controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+          body: JSON.stringify(web ? {web:true,prompt:text} : {
             message: text,
-            history: nextHistory.slice(-6).map((m) => ({
+            history: nextHistory.slice(0,-1).slice(-6).map((m) => ({
               role: m.role,
               content: m.content,
             })),
@@ -191,9 +198,9 @@ export default function HomePage() {
 
         const data = (await res.json()) as {
           reply?: string;
+          answer?: string;
           memoriesToSave?: Array<{ category: MemoryCategory; content: string }>;
           calendarAction?: CalendarActionResult;
-          desktopAction?: DesktopAction | null;
           error?: string;
         };
 
@@ -216,25 +223,8 @@ export default function HomePage() {
           setMemoryCount(getMemories().length);
         }
 
-        let desktopNote = undefined;
-        if (data.desktopAction) {
-          const dRes = await runDesktopAction(data.desktopAction);
-          desktopNote = {
-            label: describeDesktopAction(data.desktopAction),
-            ok: dRes.ok,
-            message: dRes.message,
-          };
-        }
-
-        const replyText =
-          data.reply || "Systems ready, Boss. Give me your next command.";
-
-        setIsThinking(false);
-
-        let ttsSource: "elevenlabs" | "browser" | "none" = "none";
-        if (prefs.autoSpeak && speakRef.current) {
-          ttsSource = await speakRef.current(replyText);
-        }
+        const replyText = data.answer || data.reply || "Please repeat that.";
+        if (prefs.autoSpeak) void speakRef.current?.(replyText.split("\n\nSources\n")[0]);
 
         const assistantMsg: ChatMessage = {
           id: crypto.randomUUID(),
@@ -243,15 +233,14 @@ export default function HomePage() {
           timestamp: new Date().toISOString(),
           memoriesSaved: savedFacts.length > 0 ? savedFacts : undefined,
           calendarAction: data.calendarAction,
-          desktopAction: desktopNote,
-          ttsSource,
         };
 
         const finalMessages = [...nextHistory, assistantMsg];
+        messagesRef.current = finalMessages;
         setMessages(finalMessages);
         saveChatHistory(finalMessages);
       } catch (err) {
-        setIsThinking(false);
+        if (controller.signal.aborted) return;
         const errMsg: ChatMessage = {
           id: crypto.randomUUID(),
           role: "assistant",
@@ -262,23 +251,34 @@ export default function HomePage() {
           timestamp: new Date().toISOString(),
         };
         const finalMessages = [...nextHistory, errMsg];
+        messagesRef.current = finalMessages;
         setMessages(finalMessages);
         saveChatHistory(finalMessages);
+      } finally {
+        busy.current = false;
+        setIsThinking(false);
       }
     },
-    [isThinking, prefs.autoSpeak]
+    [prefs.autoSpeak]
   );
 
+  const [confirming,setConfirming] = useState(false);
   const voice = useUltronVoice({
     speechLang: prefs.speechLang,
     alwaysListen: prefs.alwaysListen,
-    isBusy: isThinking,
+    wakeWordEnabled: prefs.wakeWordEnabled,
+    isBusy: isThinking || confirming || isSummarizingMeeting,
     onCommand: sendToUltron,
   });
 
   useEffect(() => {
     speakRef.current = voice.speak;
-  }, [voice.speak]);
+    stopAudio.current = voice.stopSpeaking;
+  }, [voice.speak,voice.stopSpeaking]);
+
+  useEffect(() => {
+    if (voice.meetingTranscript) saveDraft(voice.meetingTranscript);
+  }, [voice.meetingTranscript]);
 
   const coreState: CoreState = voice.isMeetingRecording
     ? "meeting"
@@ -290,17 +290,41 @@ export default function HomePage() {
     ? "listening"
     : "idle";
 
+  async function confirmCalendar(id:string,ticket?:string) {
+    if (confirming || busy.current) return;
+    setConfirming(true);
+    busy.current = true;
+    let message = "Cancelled. No changes made.";
+    try {
+      if (ticket) {
+        const response = await fetch("/api/google/calendar/confirm", {method:"POST",
+          headers:{"Content-Type":"application/json"}, body:JSON.stringify({ticket})});
+        const result = await response.json();
+        message = result.message || result.error;
+      }
+    } catch { message = "Could not verify the result. Check Google Calendar."; }
+    finally {
+      const next = messagesRef.current.map(m => m.id === id ? {...m,content:message,calendarAction:undefined} : m);
+      messagesRef.current = next;
+      setMessages(next);
+      saveChatHistory(next);
+      busy.current = false;
+      setConfirming(false);
+    }
+  }
+
   async function handleStopAndSummarizeMeeting() {
-    voice.stopMeetingMode();
-    const transcript = voice.meetingTranscript.trim();
+    if (isSummarizingMeeting) return;
+    setIsSummarizingMeeting(true);
+    const transcript = (await voice.stopMeetingMode()).trim();
     if (transcript.length < 12) {
+      setIsSummarizingMeeting(false);
       setMeetingError(
         "Captured transcript is too short. Let the meeting run longer or paste notes."
       );
       return;
     }
 
-    setIsSummarizingMeeting(true);
     setMeetingError(null);
     try {
       const res = await fetch("/api/meeting/summarize", {
@@ -318,6 +342,8 @@ export default function HomePage() {
         throw new Error(data.error || "Failed to summarize meeting.");
       }
 
+      archive("meetings",data);
+      setPast(historyFor("meetings"));
       setMeetingSummary(data);
       addOrUpdateMemories([
         {
@@ -348,6 +374,7 @@ export default function HomePage() {
   }
 
   function handleMicPress() {
+    if (voice.isMeetingRecording || isThinking || confirming || isSummarizingMeeting) return;
     if (voice.isSpeaking) {
       voice.stopSpeaking();
       return;
@@ -359,43 +386,39 @@ export default function HomePage() {
     }
   }
 
+  useEffect(() => {
+    const key = (event:KeyboardEvent) => {
+      if (event.key === "Escape") {
+        voice.stopSpeaking();
+        voice.stopListening();
+        setDesktopModalOpen(false);
+      }
+      if (event.ctrlKey && event.code === "Space" && !event.repeat && !desktopModalOpen) {
+        event.preventDefault();
+        handleMicPress();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown",key);
+  });
+
   return (
     <div className="mx-auto max-w-6xl px-3 sm:px-4 pt-4 pb-8 space-y-4">
       {/* Unified Status Chips Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={prefs.alwaysListen}
-            onClick={() => {
-              const next = !prefs.alwaysListen;
-              updatePrefs({ alwaysListen: next });
-              if (!next) {
+          <label className="flex items-center gap-2 text-xs rounded-xl border border-white/15 px-3 py-2">
+            <Ear size={15}/> Voice mode
+            <select className="bg-[#121217]" value={!prefs.alwaysListen ? "manual" : prefs.wakeWordEnabled ? "wake" : "continuous"}
+              onChange={e => {
                 voice.stopListening();
-              } else {
-                voice.startListening();
-              }
-            }}
-            className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors ${
-              prefs.alwaysListen
-                ? "border-[#ff2a3d]/55 bg-[#ff2a3d]/12 text-[#f2f1f4]"
-                : "border-white/10 bg-[#0c0c10] text-[#b2aeb8] hover:border-white/20 hover:text-[#f2f1f4]"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 rounded-full ${
-                prefs.alwaysListen
-                  ? "bg-[#ff2a3d] shadow-[0_0_6px_rgba(255,42,61,0.8)]"
-                  : "bg-[#8a8694]"
-              }`}
-            />
-            <Ear className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              Always Listen: {prefs.alwaysListen ? "ON" : "OFF"}
-            </span>
-          </button>
-
+                updatePrefs({alwaysListen:e.target.value !== "manual",wakeWordEnabled:e.target.value === "wake"});
+              }}>
+              <option value="manual">Push to talk</option>
+              <option value="wake">Hey Ultron</option>
+              <option value="continuous">Conversation</option>
+            </select>
+          </label>
           <button
             type="button"
             onClick={() =>
@@ -477,6 +500,7 @@ export default function HomePage() {
             <UltronCore
               state={coreState}
               audioLevel={voice.audioLevel}
+              listeningMode={!prefs.alwaysListen ? "Push to talk" : prefs.wakeWordEnabled ? "Say Hey Ultron, then your command" : "Conversation mode"}
               onClick={handleMicPress}
             />
 
@@ -603,6 +627,9 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => {
+                  turn.current?.abort();
+                  messagesRef.current = [];
+                  voice.stopSpeaking();
                   clearChatHistory();
                   setMessages([]);
                 }}
@@ -629,6 +656,7 @@ export default function HomePage() {
                 </p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2 max-w-md">
                   {[
+                    "Web latest space news",
                     "Ultron, open Chrome",
                     "Search Next.js 16 on Google",
                     "Meeting kal 4 baje set karo",
@@ -680,7 +708,7 @@ export default function HomePage() {
                         </span>
                       </div>
 
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.content}</p>
 
                       {msg.desktopAction && (
                         <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-white/10 bg-[#09090d] px-3 py-1.5 font-mono text-[11px]">
@@ -718,6 +746,12 @@ export default function HomePage() {
                           </div>
                           <p className="text-[#d4d0da]">{msg.calendarAction.message}</p>
 
+                          {msg.calendarAction.choices?.length ? <div className="grid gap-2">
+                            {msg.calendarAction.choices.map(choice => <button key={choice.ticket} disabled={confirming || isThinking}
+                              className="rounded-lg p-3 text-left bg-red-950 border border-red-500/40 break-words"
+                              onClick={() => void confirmCalendar(msg.id,choice.ticket)}>Confirm {choice.label}</button>)}
+                            <button disabled={confirming || isThinking} onClick={() => void confirmCalendar(msg.id)}>Cancel</button>
+                          </div> : null}
                           {msg.calendarAction.events &&
                             msg.calendarAction.events.length > 0 && (
                               <ul className="space-y-1 pt-1">
@@ -730,7 +764,8 @@ export default function HomePage() {
                                       {ev.summary}
                                     </span>
                                     <span className="shrink-0 font-mono text-[#b2aeb8]">
-                                      {new Date(ev.start).toLocaleTimeString([], {
+                                      {!ev.start.includes("T") ? ev.start + " · All day" : new Date(ev.start).toLocaleString([], {
+                                        day:"numeric", month:"short",
                                         hour: "2-digit",
                                         minute: "2-digit",
                                       })}
@@ -829,6 +864,7 @@ export default function HomePage() {
               {!voice.isMeetingRecording ? (
                 <button
                   type="button"
+                  disabled={isSummarizingMeeting || isThinking}
                   onClick={voice.startMeetingMode}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#ff3046] px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wider text-white shadow-[0_0_20px_rgba(255,48,70,0.5)] hover:bg-[#ff475b]"
                 >
@@ -873,7 +909,16 @@ export default function HomePage() {
               )}
           </div>
 
+          {!voice.isMeetingRecording && <div className="flex gap-3 text-xs">
+            <button onClick={() => voice.setMeetingTranscript(readDraft())}>Restore last transcript</button>
+            <button onClick={() => {saveDraft("");voice.setMeetingTranscript("");}}>Discard transcript</button>
+            {past.length > 0 && <select aria-label="Meeting archive" className="bg-black" value="" onChange={e => setMeetingSummary(past[Number(e.target.value)])}>
+              <option value="" disabled>Meeting history</option>{past.map((m,i) => <option key={i} value={i}>{m.title}</option>)}
+            </select>}
+          </div>}
           <textarea
+            aria-label="Meeting transcript"
+            readOnly={voice.isMeetingRecording}
             rows={4}
             value={voice.meetingTranscript}
             onChange={(e) => voice.setMeetingTranscript(e.target.value)}
@@ -931,7 +976,7 @@ export default function HomePage() {
       <DesktopLinkModal
         open={desktopModalOpen}
         onClose={() => setDesktopModalOpen(false)}
-        onStatusChange={(online, paired) => setDesktopPaired(online && paired)}
+        onStatusChange={onLink}
       />
     </div>
   );

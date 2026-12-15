@@ -1,10 +1,11 @@
 "use client";
 
+import { selectProfile, profileKey } from "@/lib/storage";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
-  Brain,
+  Brain, Settings,
   Cpu,
   Globe,
   Sunrise,
@@ -22,11 +23,55 @@ const NAV_ITEMS = [
   { href: "/", label: "Core", icon: Cpu },
   { href: "/memory", label: "Memory", icon: Brain },
   { href: "/google", label: "Google Hub", icon: Globe },
+  { href: "/tools", label:"Tools", icon:Settings },
   { href: "/brief", label: "Morning Brief", icon: Sunrise },
 ] as const;
 
 export function HudShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [ready,setReady] = useState(false);
+  const [online,setOnline] = useState(false);
+  const [warning,setWarning] = useState("");
+  useEffect(() => {
+    let active = true;
+    const check = async () => {
+      try {
+        const response = await fetch("/api/auth/status",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+        if (!response.ok) throw new Error();
+        const status = await response.json();
+        if (!active) return;
+        selectProfile(status.profile || "");
+        setReady(process.env.NODE_ENV === "development" || !!status.connected);
+        setOnline(true);
+      } catch {
+        if (active) { setOnline(false); if (process.env.NODE_ENV === "development") setReady(true); }
+      }
+    };
+    const offline = () => setOnline(false);
+    const warn = () => setWarning("Storage unavailable. Your changes may not be saved. Export your memories.");
+    void check();
+    window.addEventListener("online", check);
+    window.addEventListener("offline",offline);
+    window.addEventListener("ultron-storage-error",warn);
+    return () => {
+      active = false;
+      window.removeEventListener("online",check);
+      window.removeEventListener("offline",offline);
+      window.removeEventListener("ultron-storage-error",warn);
+    };
+  }, []);
+  const [reminder,setReminder] = useState("");
+  useEffect(() => {
+    if (!ready) return;
+    const check = () => {
+      const tasks: {at:number;title:string}[] = JSON.parse(localStorage.getItem(profileKey("reminders")) || "[]");
+      setReminder(tasks.filter(t=>t.at<=Date.now()).map(t=>t.title).join(" · "));
+    };
+    const timer = setInterval(check,10000);
+    const frame = requestAnimationFrame(check);
+    window.addEventListener("ultron-reminders",check);
+    return () => {clearInterval(timer);cancelAnimationFrame(frame);window.removeEventListener("ultron-reminders",check);};
+  },[ready]);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const standaloneMatched = useSyncExternalStore(
@@ -99,7 +144,7 @@ export function HudShell({ children }: { children: React.ReactNode }) {
           {/* Desktop / Tablet Pill Navigation */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 rounded-full border border-white/10 bg-[#0c0c10]/90 p-1 shadow-inner"
+            className="hidden lg:flex items-center gap-1 rounded-full border border-white/10 bg-[#0c0c10]/90 p-1 shadow-inner"
           >
             {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active = pathname === href;
@@ -141,14 +186,14 @@ export function HudShell({ children }: { children: React.ReactNode }) {
             )}
             <div
               className="flex items-center gap-2 rounded-full border border-white/10 bg-[#0c0c10] px-3 py-1.5"
-              title="System Online"
+              title="Server connection"
             >
               <span
                 aria-hidden="true"
-                className="h-2 w-2 rounded-full bg-[#34d399] shadow-[0_0_6px_rgba(52,211,153,0.6)]"
+                className="h-2 w-2 rounded-full bg-current"
               />
               <span className="font-mono text-[10px] tracking-[0.16em] text-[#b2aeb8] uppercase">
-                Online
+                {online ? "Online" : "Offline"}
               </span>
             </div>
           </div>
@@ -156,14 +201,21 @@ export function HudShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 flex-1 pb-24 md:pb-8">{children}</main>
+      <main className="relative z-10 flex-1 pb-24 lg:pb-8">
+        {ready && reminder && <div role="alert" className="bg-amber-950 p-3 text-center text-sm text-amber-100"><Link href="/tools">Reminder · {reminder} · Manage →</Link></div>}
+        {warning && <p role="alert" className="text-center text-amber-300 p-3">{warning}</p>}
+        {ready || pathname === "/google" ? children : <div className="mx-auto max-w-lg p-10 text-center">
+          <h1 className="text-xl">Private workspace</h1>
+          <Link className="underline text-red-300" href="/google">Connect your owner account to continue</Link>
+        </div>}
+      </main>
 
       {/* Mobile Bottom Navigation (min 44px touch targets) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/10 bg-[#07070a]/95 backdrop-blur-md px-2 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/10 bg-[#07070a]/95 backdrop-blur-md px-2 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       >
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-5 gap-1">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
             return (

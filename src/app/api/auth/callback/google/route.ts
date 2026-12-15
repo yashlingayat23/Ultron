@@ -88,6 +88,7 @@ export async function GET(request: Request) {
   }
 
   // Fetch user profile
+  let subject: string | undefined;
   let email: string | undefined;
   let name: string | undefined;
   let picture: string | undefined;
@@ -100,11 +101,14 @@ export async function GET(request: Request) {
     );
     if (profileRes.ok) {
       const profile = (await profileRes.json()) as {
+        sub?: string;
+        email_verified?: boolean;
         email?: string;
         name?: string;
         picture?: string;
       };
-      email = profile.email;
+      subject = profile.sub;
+      email = profile.email_verified ? profile.email?.toLowerCase() : undefined;
       name = profile.name;
       picture = profile.picture;
     }
@@ -112,22 +116,21 @@ export async function GET(request: Request) {
     // Non-fatal
   }
 
+  const owner = process.env.ULTRON_OWNER_EMAIL?.trim().toLowerCase();
+  if (!subject || !email || (owner && email !== owner) || (!owner && process.env.NODE_ENV === "production")) {
+    return NextResponse.redirect(baseOrigin + "/google?auth_error=owner_required");
+  }
   const existing = await readGoogleSession();
-  const mergedScopes = Array.from(
-    new Set([
-      ...(existing?.scopes ?? []),
-      ...(tokenData.scope ? tokenData.scope.split(" ") : []),
-    ])
-  );
-
+  const sameAccount = existing?.subject === subject;
   await writeGoogleSession({
+    subject,
     accessToken: tokenData.access_token,
-    refreshToken: tokenData.refresh_token || existing?.refreshToken,
+    refreshToken: tokenData.refresh_token || (sameAccount ? existing?.refreshToken : undefined),
     expiresAt: Date.now() + (tokenData.expires_in ?? 3600) * 1000,
-    scopes: mergedScopes,
-    email: email || existing?.email,
-    name: name || existing?.name,
-    picture: picture || existing?.picture,
+    scopes: tokenData.scope?.split(" ") ?? [],
+    email,
+    name,
+    picture,
   });
 
   return NextResponse.redirect(`${baseOrigin}${returnTo}?connected=1`);
