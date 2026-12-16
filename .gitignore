@@ -47,3 +47,5 @@ next-env.d.ts
 /desktop-agent/.models/
 /desktop-agent/__pycache__/
 /desktop-agent/.moves.json
+/desktop-agent/.wake-paused
+/desktop-agent/.wake-status

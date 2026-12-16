@@ -14,6 +14,7 @@
  */
 import http from "node:http";
 import { advanced, windowsTask } from "./windows.mjs";
+import { backgroundWake } from "./background.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -31,6 +32,8 @@ const IS_MAC = process.platform === "darwin";
 // ---------- Pairing token ----------
 const TOKEN_FILE = path.join(__dirname, ".agent-token");
 const ownerOrigin = "https://ultron-vert-psi.vercel.app";
+const wake = IS_WIN && process.argv.includes("--wake") && process.argv.includes("--tray")
+  ? backgroundWake(id=>openInChrome(ownerOrigin + "/#wake=" + id)) : null;
 const trustFile = path.join(__dirname, ".owner-public.pem");
 const ownerKey = fs.existsSync(trustFile) ? crypto.createPublicKey(fs.readFileSync(trustFile)) : null;
 const challenges = new Map();
@@ -325,13 +328,19 @@ const server = http.createServer((req, res) => {
       res,
       200,
       { ok: true, agent: "ultron-desktop", version: VERSION, platform: process.platform, paired: authed,
-        windowsActions: IS_WIN && fs.existsSync(path.join(__dirname,".venv","Scripts","python.exe")) },
+        backgroundWake: wake?.status(), windowsActions: IS_WIN && fs.existsSync(path.join(__dirname,".venv","Scripts","python.exe")) },
       origin
     );
     return;
   }
 
   if (paused) return send(res, 403, {ok:false,error:"Desktop control is paused."}, origin);
+  if (req.method === "POST" && url.pathname === "/core") {
+    const token = req.headers["x-ultron-token"];
+    if (!validSession(token,origin) || origin !== ownerOrigin) return send(res,401,{ok:false},origin);
+    if (!wake) return send(res,404,{ok:false},origin);
+    return wake.attach(res,sessions.get(token),url.searchParams.get("wake"),origin);
+  }
   if (req.method === "POST" && url.pathname === "/challenge" && origin === ownerOrigin && ownerKey && !autoBlocked) {
     for (const [key, expiry] of challenges) if (expiry <= Date.now()) challenges.delete(key);
     if (challenges.size >= 32) return send(res, 429, {ok:false}, origin);
@@ -420,6 +429,7 @@ function showTray() {
     windowsHide:true, stdio:["ignore","pipe","inherit"]
   });
   tray.on("error", () => console.warn("Windows tray unavailable."));
+  tray.on("close", () => wake?.tray(false));
   let pending = "";
   tray.stdout.setEncoding("utf8");
   tray.stdout.on("data", chunk => {
@@ -427,15 +437,17 @@ function showTray() {
     const lines = pending.split(/\r?\n/);
     pending = lines.pop();
     for (const line of lines) {
-      if (line === "quit") process.exit(0);
+      if (line === "ready") wake?.tray(true);
+      if (line === "mute" || line === "unmute") wake?.pause(line==="mute",true);
+      if (line === "quit") { wake?.tray(false); process.exit(0); }
       if (line === "revoke" || line === "pause") {
         for (const token of sessions.keys()) revoke(token);
         challenges.clear();
         autoBlocked = line === "revoke";
         rotateCode();
       }
-      if (line === "pause") paused = true;
-      if (line === "resume") paused = false;
+      if (line === "pause") { paused = true; wake?.pause(true); }
+      if (line === "resume") { paused = false; wake?.pause(false); }
     }
   });
 }

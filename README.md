@@ -24,7 +24,15 @@ Gemini uses GEMINI_API_KEY and optionally GEMINI_MODEL. Cloud speech uses ELEVEN
 
 ## Desktop agent
 
-Stop any older agent before starting this version. Run `npm run agent` or on Windows `npm run agent:tray`. The optional tray has controls for copying a code, pausing, revoking access and exiting. The separate Windows auto-start scripts use the headless agent. Removing auto-start does not terminate a running process.
+Stop any older agent before starting this version. Run `npm run agent` for the agent without a microphone, or on Windows run `npm run agent:tray` for the tray and wake listener. The tray also supports copying a pairing code, pausing, revoking access and exiting.
+
+### Hey Ultron with the app closed
+
+After `npm run agent:setup` and laptop linking, run `npm run agent:install` once. The tray listener starts immediately and at each Windows sign-in. Allow microphone access for Windows desktop apps. Look for “Ultron – Listening for Hey Ultron” in the notification area. Listening stops during Windows lock, sleep and shutdown.
+
+With Core closed, say **Hey Ultron, open Chrome**. Alternatively say **Hey Ultron**, wait for the chime and speak within six seconds. Local Whisper processes short microphone clips in memory. The listener does not save recordings or send ambient speech to the cloud. Anyone nearby can wake it. An accepted wake opens the production Core in Chrome or the default browser. A signed-in, linked Core has 30 seconds to claim the command once. Supported desktop commands use the existing confirmation flow. Other text appears as a draft for review before sending. If sign-in is needed, sign in and repeat the command.
+
+While a paired Core is open, it takes over according to its selected voice mode. Use **Pause Hey Ultron** in the tray to disable closed-app listening across restarts, and **Resume Hey Ultron** to restore it. Use Core's mic button separately to pause the browser. **Exit agent** stops the current process. Run `npm run agent:uninstall` to remove future automatic starts.
 
 The agent listens only on 127.0.0.1 port 47823 by default. Set ULTRON_AGENT_PORT in the agent process to override it. The default web origins are localhost and 127.0.0.1 on port 3000. Set ULTRON_ALLOWED_ORIGINS in the agent process to a comma-separated list of exact trusted origins for other sites. The standalone agent does not load Next.js environment files. Never expose the agent via a public tunnel.
 
@@ -36,7 +44,7 @@ For manual linking, choose Link Laptop. Paste the one-time code from the tray or
 
 For the advanced commands install Python 3.12 and run `npm run agent:setup` once from the repository root. This creates a local Python environment and downloads the English Whisper tiny model. Restart the agent after upgrading its code. Keep the agent running as your ordinary Windows user. It never needs administrator privileges. Other accounts using this Windows session can interact with the same files and open applications. Use separate Windows profiles on shared devices.
 
-In Core, choose **Local wake · Whisper**, allow microphone and local network access, and say **Hey Ultron, open Chrome** in one phrase. Leave Core open. It can be minimized while the browser keeps microphone capture active. Closing Core, suspending the browser or sleeping Windows interrupts listening. Escape pauses it. The local mode uses browser microphone capture and sends bounded audio clips only to the paired loopback agent. Transcription runs on the CPU. Background speech can trigger it, and clips spoken during transcription can be missed. Normal chat, cloud speech and AI tasks still use their configured providers.
+In Core, choose **Local wake · Whisper**, allow microphone and local network access, and say **Hey Ultron, open Chrome** in one phrase. It can be minimized while the browser keeps microphone capture active. Escape pauses the browser listener. Closing Core returns control to the Windows tray listener when enabled. Local mode sends bounded audio clips only to the paired loopback agent. Transcription runs on the CPU. Background speech can trigger it, and clips spoken during transcription can be missed. Normal chat, cloud speech and AI tasks still use their configured providers.
 
 | Try saying | Expected behavior |
 | --- | --- |

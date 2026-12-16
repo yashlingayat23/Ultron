@@ -6,6 +6,23 @@ import {copyFile,readFile,writeFile,mkdtemp,unlink,rmdir} from "node:fs/promises
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {once} from "node:events";
+import {createHandoff} from "../desktop-agent/background.mjs";
+
+test("Background commands are one-use, expire, and clear on pause",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const handoff=createHandoff();
+  const id=handoff.issue("open Chrome");
+  assert.match(id,/^[A-Za-z0-9_-]{32}$/);
+  assert.equal(handoff.take("wrong"),null);
+  assert.equal(handoff.take(id),"open Chrome");
+  assert.equal(handoff.take(id),null);
+  const expired=handoff.issue("late");
+  t.mock.timers.tick(30001);
+  assert.equal(handoff.take(expired),null);
+  const pending=handoff.issue("pending");
+  handoff.clear();
+  assert.equal(handoff.take(pending),null);
+});
 
 test("Pairing is explicit, single use, origin bound and revocable", {timeout:12000}, async t => {
   const dir = await mkdtemp(join(tmpdir(),"ultron-test-"));
@@ -17,6 +34,8 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
   await copyFile("desktop-agent/ultron-agent.mjs",script);
   const helper = join(dir,"windows.mjs");
   await copyFile("desktop-agent/windows.mjs",helper);
+  const background = join(dir,"background.mjs");
+  await copyFile("desktop-agent/background.mjs",background);
   const port = 51000+Math.floor(Math.random()*10000);
   const base = "http://127.0.0.1:"+port;
   const child = spawn(process.execPath,[script],{windowsHide:true,env:{...process.env,ULTRON_AGENT_PORT:String(port),ULTRON_ALLOWED_ORIGINS:""}});
@@ -26,6 +45,7 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
     await unlink(key);
     await unlink(script);
     await unlink(helper);
+    await unlink(background);
     await rmdir(dir);
   });
   await once(child.stdout,"data");
@@ -34,6 +54,7 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
   const code=await readFile(key,"utf8");
   assert.equal((await request("/pair")).status,401);
   assert.equal((await request("/transcribe")).status,401);
+  assert.equal((await request("/core")).status,401);
   assert.equal((await request("/action")).status,401);
   assert.equal((await request("/pair",code,"https://example.org")).status,403);
   const {token}=await (await request("/pair",code)).json();

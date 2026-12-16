@@ -50,6 +50,7 @@ import type {
 } from "@/lib/types";
 import { useUltronVoice } from "@/lib/useUltronVoice";
 import { planOptions } from "@/lib/desktopPlan";
+import { attachBackgroundWake } from "@/lib/backgroundWake";
 
 export default function HomePage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -300,6 +301,25 @@ export default function HomePage() {
     isBusy: isThinking || confirming || isSummarizingMeeting,
     onCommand: sendToUltron,
   });
+
+  const handleWake = useRef<(command:string)=>void>(()=>{});
+  useEffect(() => {
+    handleWake.current = command => {
+      if (!command) {
+        if (!voice.micArmed && !voice.isListening) voice.startListening();
+      } else if (parseDesktopSteps(command).length) {
+        void sendToUltron(command);
+      } else {
+        // Review before sending a background transcript to a cloud provider.
+        setInput(command);
+      }
+    };
+  },[sendToUltron,voice]);
+
+  useEffect(() => {
+    if (!desktopPaired || !isSignedInProfile()) return;
+    return attachBackgroundWake(command=>handleWake.current(command));
+  },[desktopPaired]);
 
   useEffect(() => {
     speakRef.current = voice.speak;

@@ -44,13 +44,13 @@ if (uninstall) {
 fs.mkdirSync(startupDir, { recursive: true });
 const nodeExe = process.execPath.replace(/"/g, '""');
 const agentArg = AGENT_SCRIPT.replace(/"/g, '""');
-const vbsContent = `Set WshShell = CreateObject("WScript.Shell")\nWshShell.Run """${nodeExe}"" ""${agentArg}""", 0, False\n`;
+const vbsContent = `Set WshShell = CreateObject("WScript.Shell")\nWshShell.Run """${nodeExe}"" ""${agentArg}"" --tray --wake", 0, False\n`;
 
 fs.writeFileSync(vbsPath, vbsContent, "utf8");
 console.log("Registered Windows Startup launcher:", vbsPath);
 
 // Start agent right away in the background (detached, hidden)
-const child = spawn(process.execPath, [AGENT_SCRIPT], {
+const child = spawn(process.execPath, [AGENT_SCRIPT, "--tray", "--wake"], {
   detached: true,
   stdio: "ignore",
   windowsHide: true,
