@@ -18,4 +18,4 @@ export const POST = protectedPost(async () => {
     return {id,subject:header("subject"),from:header("from"),snippet:item.snippet || ""};
   }));
   return Response.json({messages});
-});
+}, "account");

@@ -6,8 +6,8 @@ import {once} from "node:events";
 const port=40000+Math.floor(Math.random()*10000);
 const origin="http://127.0.0.1:"+port;
 process.env.AUTH_SECRET = randomBytes(32).toString("hex");
-const server=spawn(process.execPath,["node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",String(port)],{
-  env:{...process.env,NEXT_PUBLIC_APP_URL:origin,ULTRON_OWNER_EMAIL:"test@example.org",GOOGLE_CLIENT_ID:"test",GOOGLE_CLIENT_SECRET:"test",GEMINI_API_KEY:"",ELEVENLABS_API_KEY:""},
+const server=spawn(process.execPath,["--import","./tests/google-fixture.mjs","node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",String(port)],{
+  env:{...process.env,NEXT_PUBLIC_APP_URL:origin,ULTRON_OWNER_EMAIL:"test@example.org",ULTRON_ALLOW_PUBLIC_SIGN_IN:"true",GOOGLE_CLIENT_ID:"test",GOOGLE_CLIENT_SECRET:"test",GEMINI_API_KEY:"",ELEVENLABS_API_KEY:""},
   windowsHide:true,stdio:["ignore","pipe","inherit"]
 });
 try {
@@ -18,7 +18,9 @@ try {
   }
   assert.ok(ready,"Preview did not start");
   const status = await (await fetch(origin+"/api/auth/status")).json();
-  assert.equal(status.ownerConfigured,true);
+  assert.equal(status.signInEnabled,true);
+  assert.equal(status.publicSignIn,true);
+  assert.equal(status.isOwner,false);
   const site = new URL(status.redirectUri).origin;
   const challenge = randomBytes(32).toString("base64url");
   const cookie = encryptJson({subject:"test-owner",email:"test@example.org",accessToken:"dummy",
@@ -29,12 +31,34 @@ try {
   }});
   assert.equal(link.status,200);
   assert.ok(verify(null, Buffer.from(site+"|"+challenge),key.publicKey,Buffer.from((await link.json()).proof,"base64url")));
+  const memberCookie = encryptJson({subject:"test-member",email:"member@example.org",accessToken:"dummy",expiresAt:Date.now()+60000,scopes:[]});
+  const memberStatus = await (await fetch(origin+"/api/auth/status",{headers:{cookie:"ultron_google_session="+memberCookie}})).json();
+  assert.equal(memberStatus.profile,"test-member");
+  assert.equal(memberStatus.connected,true);
+  assert.equal(memberStatus.isOwner,false);
+  assert.equal((await fetch(origin+"/api/desktop/link",{method:"POST",headers:{origin:site,"X-Ultron-Challenge":challenge,cookie:"ultron_google_session="+memberCookie}})).status,401);
   const login = await fetch(origin+"/api/auth/google?mode=identity&returnTo=/",{redirect:"manual"});
   const google = new URL(login.headers.get("location"));
   assert.equal(google.origin,"https://accounts.google.com");
   assert.equal(google.searchParams.get("scope"),"openid email profile");
   assert.equal(google.searchParams.get("redirect_uri"),status.redirectUri);
   assert.ok(login.headers.get("set-cookie")?.includes("ultron_google_oauth_state"));
+  assert.ok(google.searchParams.get("prompt").includes("select_account"));
+  const state = google.searchParams.get("state");
+  const callback = code => fetch(origin+"/api/auth/callback/google?state="+state+"&code="+code,{
+    redirect:"manual",headers:{cookie:"ultron_google_oauth_state="+state+"; ultron_google_session="+cookie}
+  });
+  const result = await callback("verified");
+  const sessionCookie = result.headers.getSetCookie().find(c=>c.startsWith("ultron_google_session="));
+  assert.ok(sessionCookie, result.headers.get("location"));
+  const headers = {cookie:sessionCookie.split(";")[0], origin:site, "Content-Type":"application/json"};
+  const signedIn = await (await fetch(origin+"/api/auth/status",{headers})).json();
+  assert.equal(signedIn.email,"member@example.org");
+  assert.equal(signedIn.connected,true);
+  assert.equal(signedIn.isOwner,false);
+  assert.equal(signedIn.usage,undefined);
+  assert.equal((await fetch(origin+"/api/chat",{method:"POST",headers,body:"{}"})).status,403);
+  assert.match((await callback("unverified")).headers.get("location"),/verified_email_required/);
   assert.equal((await fetch(origin+"/api/desktop/link",{method:"POST"})).status,401);
   for(const path of ["/","/google","/memory","/brief","/tools"]) {
     assert.equal((await fetch(origin+path)).status,200,path);

@@ -46,9 +46,9 @@ export function HudShell({ children }: { children: React.ReactNode }) {
         const next = status.connected && status.profile
           ? status.profile
           : process.env.NODE_ENV === "development" ? "" : "guest";
-        selectProfile(next);
+        selectProfile(next, status.connected === true && status.isOwner === true);
         setProfile(next);
-        setCanSignIn(status.configured && status.ownerConfigured);
+        setCanSignIn(status.signInEnabled === true);
         setOnline(true);
       } catch {
         if (!active) return;
@@ -62,11 +62,13 @@ export function HudShell({ children }: { children: React.ReactNode }) {
     const warn = () => setWarning("Storage unavailable. Your changes may not be saved. Export your memories.");
     void check();
     window.addEventListener("online", check);
+    window.addEventListener("focus", check);
     window.addEventListener("offline",offline);
     window.addEventListener("ultron-storage-error",warn);
     return () => {
       active = false;
       window.removeEventListener("online",check);
+      window.removeEventListener("focus", check);
       window.removeEventListener("offline",offline);
       window.removeEventListener("ultron-storage-error",warn);
     };
@@ -217,7 +219,7 @@ export function HudShell({ children }: { children: React.ReactNode }) {
         {warning && <p role="alert" className="text-center text-amber-300 p-3">{warning}</p>}
         {guest && pathname !== "/google" && (
           <div className="flex flex-wrap items-center justify-center gap-3 px-4 pt-3 text-xs text-zinc-300">
-            <span>Local mode · Sign in for AI and your saved workspace.</span>
+            <span>Local mode · Sign in for your saved workspace.</span>
             {online && canSignIn ? (
               <a className="rounded-lg border border-red-400/40 bg-red-500/10 px-3 py-2 font-semibold text-red-200 hover:bg-red-500/20"
                 href={"/api/auth/google?mode=identity&returnTo=" + encodeURIComponent(pathname)}>

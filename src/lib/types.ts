@@ -81,7 +81,9 @@ export interface VoicePrefs {
 }
 
 export interface GoogleAuthStatus {
-  ownerConfigured?: boolean;
+  signInEnabled?: boolean;
+  publicSignIn?: boolean;
+  isOwner?: boolean;
   connected: boolean;
   configured: boolean;
   redirectUri?: string;

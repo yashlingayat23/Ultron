@@ -6,7 +6,9 @@ import {
   GOOGLE_OAUTH_STATE_COOKIE,
   READONLY_SCOPES,
   YOUTUBE_WRITE_SCOPE,
+  getAppBaseUrl,
   getGoogleRedirectUri,
+  readGoogleSession,
   getRequestOrigin,
   isGoogleOAuthConfigured,
 } from "@/lib/server/google-oauth";
@@ -23,7 +25,11 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const mode = url.searchParams.get("mode") || "readonly";
+  const mode = url.searchParams.get("mode") || "identity";
+  const integrationSession = mode === "identity" ? null : await readGoogleSession();
+  if (mode !== "identity" && !integrationSession) {
+    return NextResponse.redirect(getAppBaseUrl(getRequestOrigin(request)) + "/google?auth_error=sign_in_first");
+  }
   const returnTo = url.searchParams.get("returnTo") || "/google";
 
   const scopes: string[] = mode === "identity" ? ["openid", "email", "profile"] : [...READONLY_SCOPES];
@@ -39,6 +45,7 @@ export async function GET(request: Request) {
 
   const statePayload = JSON.stringify({
     nonce: crypto.randomBytes(16).toString("hex"),
+    integrationSubject: integrationSession?.subject,
     returnTo: returnTo.startsWith("/") ? returnTo : "/google",
   });
   const encodedState = Buffer.from(statePayload, "utf8").toString("base64url");
@@ -60,7 +67,8 @@ export async function GET(request: Request) {
   authUrl.searchParams.set("scope", scopes.join(" "));
   authUrl.searchParams.set("access_type", "offline");
   if (mode !== "identity") authUrl.searchParams.set("include_granted_scopes", "true");
-  authUrl.searchParams.set("prompt", "consent");
+  authUrl.searchParams.set("prompt", mode === "identity" ? "select_account" : "consent");
+  if (integrationSession?.email) authUrl.searchParams.set("login_hint", integrationSession.email);
   authUrl.searchParams.set("state", encodedState);
 
   return NextResponse.redirect(authUrl.toString());

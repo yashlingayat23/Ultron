@@ -1,4 +1,4 @@
-import { readGoogleSession } from "./google-oauth";
+import { isOwnerGoogleEmail, readGoogleSession } from "./google-oauth";
 
 const globalUsage = globalThis as typeof globalThis & {
   ultronUsage?: {day:string;minute:number;count:number;burst:number}
@@ -9,7 +9,7 @@ export function usageSnapshot() {
   return {count:usage.day === today ? usage.count : 0, limit:Number(process.env.ULTRON_DAILY_LIMIT) || 300};
 }
 
-export function protectedPost(handler: (request: Request) => Promise<Response>) {
+export function protectedPost(handler: (request: Request) => Promise<Response>, access: "owner" | "account" = "owner") {
   return async function POST(request: Request) {
     const fail = (error: string, status: number) => Response.json({ error }, { status });
     const url = new URL(request.url);
@@ -20,7 +20,9 @@ export function protectedPost(handler: (request: Request) => Promise<Response>) 
       return fail("Use the configured Ultron site.", 403);
     const session = await readGoogleSession();
     if (!local && (!session || (!session.refreshToken && session.expiresAt <= Date.now())))
-      return fail("Sign in with the owner account in Google Hub.", 401);
+      return fail("Sign in with Google in Google Hub.", 401);
+    if (!local && access === "owner" && !isOwnerGoogleEmail(session?.email))
+      return fail("Cloud AI and cloud voice are available to the workspace owner only.", 403);
     if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
       return fail("JSON required.", 415);
     const day = new Date().toISOString().slice(0, 10);

@@ -71,7 +71,9 @@ test("Hands-free launches for owner only and honors later manual mode",()=>{
   globalThis.window = {localStorage:{getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)}};
   selectProfile("guest");
   assert.equal(getVoicePrefs().alwaysListen,false);
-  selectProfile("owner");
+  selectProfile("member");
+  assert.equal(getVoicePrefs().alwaysListen,false);
+  selectProfile("owner", true);
   assert.equal(getVoicePrefs().alwaysListen,true);
   assert.equal(getVoicePrefs().wakeWordEnabled,false);
   saveVoicePrefs({...getVoicePrefs(),alwaysListen:false});

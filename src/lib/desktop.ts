@@ -1,5 +1,7 @@
 "use client";
 
+import { isOwnerProfile, profileKey } from "./storage.ts";
+
 /**
  * Desktop automation client.
  * Talks to the local ULTRON Desktop Agent (desktop-agent/ultron-agent.mjs) on 127.0.0.1.
@@ -43,6 +45,10 @@ export interface DesktopActionResult {
 const SETTINGS_KEY = "ultron_desktop_link_v2";
 const DISABLED = "ultron_desktop_auto_disabled";
 let pendingLink: Promise<boolean> | undefined;
+function mayUseDesktop() {
+  return isOwnerProfile() || (process.env.NODE_ENV === "development" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname));
+}
 let generation = 0;
 
 export function autoLinkDisabled() {
@@ -50,11 +56,12 @@ export function autoLinkDisabled() {
 }
 
 export async function reconnectDesktop(owner: boolean, explicit = false): Promise<boolean> {
-  if (isMobileBrowser()) return false;
+  if (isMobileBrowser() || !mayUseDesktop()) return false;
   if (explicit) window.localStorage.removeItem(DISABLED);
   if (autoLinkDisabled()) return false;
   if (pendingLink) return pendingLink;
   const epoch = generation;
+  const key = profileKey(SETTINGS_KEY);
   pendingLink = (async () => {
     const settings = getDesktopLink();
     if (!owner && !settings.token) return false;
@@ -71,7 +78,7 @@ export async function reconnectDesktop(owner: boolean, explicit = false): Promis
     const {proof} = await post("/api/desktop/link", {"X-Ultron-Challenge":challenge});
     if (generation !== epoch || autoLinkDisabled()) return false;
     const {token} = await post(settings.url + "/connect", {"X-Ultron-Token":challenge + "." + proof});
-    if (generation !== epoch || autoLinkDisabled() || typeof token !== "string" || !token) return false;
+    if (generation !== epoch || key !== profileKey(SETTINGS_KEY) || !mayUseDesktop() || autoLinkDisabled() || typeof token !== "string" || !token) return false;
     saveDesktopLink({url:settings.url,token});
     return true;
   })().catch(() => false).finally(() => {pendingLink = undefined;});
@@ -90,9 +97,9 @@ export function normalizeAgentUrl(raw?: string): string {
 }
 
 export function getDesktopLink(): DesktopLinkSettings {
-  if (typeof window === "undefined") return { url: DEFAULT_AGENT_URL, token: "" };
+  if (typeof window === "undefined" || !mayUseDesktop()) return { url: DEFAULT_AGENT_URL, token: "" };
   try {
-    const raw = window.sessionStorage.getItem(SETTINGS_KEY);
+    const raw = window.sessionStorage.getItem(profileKey(SETTINGS_KEY));
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DesktopLinkSettings>;
       return {
@@ -108,7 +115,7 @@ export function getDesktopLink(): DesktopLinkSettings {
 
 export function saveDesktopLink(settings: DesktopLinkSettings): void {
   window.sessionStorage.setItem(
-    SETTINGS_KEY,
+    profileKey(SETTINGS_KEY),
     JSON.stringify({
       url: normalizeAgentUrl(settings.url),
       token: settings.token.trim(),
@@ -143,12 +150,15 @@ function isLoopbackUrl(url: string): boolean {
 }
 
 export async function pairDesktopAgent(raw: string, code: string) {
+  if (!mayUseDesktop()) throw new Error("Laptop pairing is only available to the owner.");
+  const key = profileKey(SETTINGS_KEY);
   const url = normalizeAgentUrl(raw);
   const res = await fetch(url + "/pair", {method:"POST", redirect:"error",
     headers: {"X-Ultron-Token":code.trim()}, signal:AbortSignal.timeout(3500)});
   if (!res.ok) throw new Error("Check the current code and allowed site.");
   const data = await res.json();
   if (data.version !== "2.0.0" || typeof data.token !== "string" || !data.token) throw new Error("Restart the updated desktop agent before pairing.");
+  if (!mayUseDesktop() || key !== profileKey(SETTINGS_KEY)) throw new Error("Your profile changed. Try again.");
   window.localStorage.removeItem(DISABLED);
   saveDesktopLink({url, token:data.token});
 }
@@ -157,6 +167,7 @@ export async function disconnectDesktop(disable = true) {
   generation++;
   if (disable) window.localStorage.setItem(DISABLED,"yes");
   const {url, token} = getDesktopLink();
+  window.sessionStorage.removeItem(profileKey(SETTINGS_KEY));
   window.sessionStorage.removeItem(SETTINGS_KEY);
   window.localStorage.removeItem(SETTINGS_KEY);
   if (token) {
@@ -205,6 +216,7 @@ function tryBrowserFallback(action: DesktopAction): DesktopActionResult | null {
 export async function runDesktopAction(
   action: DesktopAction, owner = false
 ): Promise<DesktopActionResult> {
+  if (!mayUseDesktop()) return tryBrowserFallback(action) ?? {ok:false, action, message:"Laptop controls are only available to the owner."};
   let settings = getDesktopLink();
   if (!settings.token && owner && await reconnectDesktop(owner)) settings = getDesktopLink();
 

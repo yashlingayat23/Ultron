@@ -34,4 +34,4 @@ export const POST = protectedPost(async request => {
     method:"PATCH",headers:{...headers,"Content-Type":"application/octet-stream"},
     body:encryptJson({owner:auth.session.subject,items})});
   return upload.ok ? Response.json({ok:true}) : fail();
-});
+}, "account");

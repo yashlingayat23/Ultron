@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   GOOGLE_OAUTH_STATE_COOKIE,
+  canSignInWithGoogleEmail,
   getAppBaseUrl,
   getGoogleRedirectUri,
   getRequestOrigin,
@@ -42,10 +43,12 @@ export async function GET(request: Request) {
   }
 
   let returnTo = "/google";
+  let integrationSubject: string | undefined;
   try {
     const parsedState = JSON.parse(
       Buffer.from(state, "base64url").toString("utf8")
-    ) as { returnTo?: string };
+    ) as { returnTo?: string; integrationSubject?: string };
+    integrationSubject = parsedState.integrationSubject;
     if (parsedState.returnTo?.startsWith("/")) {
       returnTo = parsedState.returnTo;
     }
@@ -108,7 +111,7 @@ export async function GET(request: Request) {
         picture?: string;
       };
       subject = profile.sub;
-      email = profile.email_verified ? profile.email?.toLowerCase() : undefined;
+      email = profile.email_verified === true ? profile.email?.trim().toLowerCase() : undefined;
       name = profile.name;
       picture = profile.picture;
     }
@@ -116,11 +119,16 @@ export async function GET(request: Request) {
     // Non-fatal
   }
 
-  const owner = process.env.ULTRON_OWNER_EMAIL?.trim().toLowerCase();
-  if (!subject || !email || (owner && email !== owner) || (!owner && process.env.NODE_ENV === "production")) {
+  if (!subject || !email) {
+    return NextResponse.redirect(baseOrigin + "/google?auth_error=verified_email_required");
+  }
+  if (!canSignInWithGoogleEmail(email)) {
     return NextResponse.redirect(baseOrigin + "/google?auth_error=owner_required");
   }
   const existing = await readGoogleSession();
+  if (integrationSubject && (existing?.subject !== integrationSubject || subject !== integrationSubject)) {
+    return NextResponse.redirect(baseOrigin + "/google?auth_error=integration_account_mismatch");
+  }
   const sameAccount = existing?.subject === subject;
   await writeGoogleSession({
     subject,

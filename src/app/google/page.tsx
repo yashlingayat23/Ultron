@@ -118,7 +118,10 @@ export default function GoogleHubPage() {
     const params = new URLSearchParams(window.location.search);
     const authErr = params.get("auth_error");
     const errMessages: Record<string, string> = {
-      owner_required: "Sign in with the verified owner account. Set ULTRON_OWNER_EMAIL on the server first.",
+      owner_required: "This deployment is limited to the owner. Public sign-in must be enabled by the administrator.",
+      verified_email_required: "Sign in using a verified Google email address.",
+      integration_account_mismatch: "Connect this integration using the same Google account that signed in to Ultron.",
+      sign_in_first: "Sign in to Ultron before connecting a Google integration.",
       access_denied:
         "Google sign-in was cancelled or blocked (add your Gmail to Test Users in Google Cloud Console).",
       invalid_oauth_state:
@@ -135,7 +138,7 @@ export default function GoogleHubPage() {
       .then((data: GoogleAuthStatus) => {
         if (!active) return;
         setNewDate(`${yyyy}-${mm}-${dd}`);
-        if (authErr) {
+        if (authErr && !(authErr === "owner_required" && data.publicSignIn)) {
           setError(errMessages[authErr] || `Google OAuth error: ${authErr}`);
         }
         setStatus(data);
@@ -280,7 +283,7 @@ export default function GoogleHubPage() {
                 Google Command Hub
               </h1>
               <p className="text-xs text-[#8b93a7]">
-                Sign in to Ultron first. Connect Calendar and YouTube separately.
+                {status?.connected ? (status.isOwner ? "Owner account" : "Your workspace is separate. Cloud AI and laptop controls are owner-only.") : status?.publicSignIn ? "Sign in with any verified Google account." : "Sign in to Ultron first."} Connect Calendar and YouTube separately.
               </p>
             </div>
           </div>
@@ -294,8 +297,8 @@ export default function GoogleHubPage() {
               <span className="rounded-xl border border-[#ff3046]/40 bg-[#ff3046]/10 px-3 py-2 font-mono text-xs text-[#ff8a96]">
                 Set GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET in .env.local (restart server) or Vercel Env Vars (then redeploy)
               </span>
-            ) : !status.ownerConfigured ? (
-              <p className="text-sm text-amber-200">Set ULTRON_OWNER_EMAIL on the server before signing in.</p>
+            ) : !status.signInEnabled ? (
+              <p className="text-sm text-amber-200">Google sign-in hasn’t been enabled on this deployment.</p>
             ) : !status.connected ? (
               <a
                 href="/api/auth/google?mode=identity&returnTo=/"

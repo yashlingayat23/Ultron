@@ -55,7 +55,7 @@ export function DesktopLinkModal({
     return () => cancelAnimationFrame(id);
   }, [open, onStatusChange]);
 
-  if (!open) return null;
+  if (!open || (!isOwnerProfile() && process.env.NODE_ENV !== "development")) return null;
 
   async function handleSaveAndTest(e: React.FormEvent) {
     e.preventDefault();

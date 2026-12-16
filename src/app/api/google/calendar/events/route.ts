@@ -57,4 +57,4 @@ async function handle(request: Request) {
   }
 }
 
-export const POST = protectedPost(handle);
+export const POST = protectedPost(handle, "account");

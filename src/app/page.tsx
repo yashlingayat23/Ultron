@@ -457,7 +457,7 @@ export default function HomePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          {(isOwnerProfile() || process.env.NODE_ENV === "development") && <button
             type="button"
             onClick={() => setDesktopModalOpen(true)}
             className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors ${
@@ -476,7 +476,7 @@ export default function HomePage() {
             />
             <Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{desktopPaired ? "Laptop Linked" : "Link Laptop"}</span>
-          </button>
+          </button>}
 
           <Link
             href="/memory"

@@ -38,4 +38,4 @@ export const POST = protectedPost(async request => {
   } catch {
     return Response.json({error:"Could not verify the change. Refresh your calendar before retrying."},{status:409});
   }
-});
+}, "account");

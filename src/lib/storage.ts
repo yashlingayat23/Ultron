@@ -8,10 +8,12 @@ import type {
 } from "./types";
 
 let profile = "";
-export function selectProfile(id: string) {
+let ownerProfile = false;
+export function selectProfile(id: string, owner = false) {
   profile = id ? "ultron_" + id + "_" : "";
+  ownerProfile = !!id && id !== "guest" && owner;
 }
-export function isOwnerProfile() { return !!profile && profile !== "ultron_guest_"; }
+export function isOwnerProfile() { return ownerProfile; }
 export function profileKey(key: string) { return profile + key; }
 
 const KEYS = {

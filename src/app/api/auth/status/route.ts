@@ -2,6 +2,9 @@ import {usageSnapshot} from "@/lib/server/guard";
 import { connection, NextResponse } from "next/server";
 import {
   getGoogleRedirectUri,
+  googleSignInEnabled,
+  publicGoogleSignInEnabled,
+  isOwnerGoogleEmail,
   getRequestOrigin,
   readGoogleSession,
   sessionToStatus,
@@ -11,7 +14,15 @@ export async function GET(request: Request) {
   await connection();
   const session = await readGoogleSession();
   const redirectUri = getGoogleRedirectUri(getRequestOrigin(request));
-  return NextResponse.json({...sessionToStatus(session, redirectUri), profile:session?.subject, usage:session || process.env.NODE_ENV === "development" ? usageSnapshot() : undefined, ownerConfigured:!!process.env.ULTRON_OWNER_EMAIL?.trim() || process.env.NODE_ENV === "development"}, {
+  const isOwner = isOwnerGoogleEmail(session?.email);
+  return NextResponse.json({
+    ...sessionToStatus(session, redirectUri),
+    profile: session?.subject,
+    isOwner,
+    signInEnabled: googleSignInEnabled(),
+    publicSignIn: publicGoogleSignInEnabled(),
+    usage: isOwner || process.env.NODE_ENV === "development" ? usageSnapshot() : undefined,
+  }, {
     headers: { "Cache-Control": "no-store" },
   });
 }

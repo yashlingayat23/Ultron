@@ -1,6 +1,6 @@
 import { createPrivateKey, createPublicKey, createHmac, sign } from "node:crypto";
 import { connection } from "next/server";
-import { readGoogleSession } from "@/lib/server/google-oauth";
+import { isOwnerGoogleEmail, readGoogleSession } from "@/lib/server/google-oauth";
 
 // Domain-separated Ed25519 seed. Only the public key is installed on the laptop.
 function signingKey() {
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   const origin = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
   const session = await readGoogleSession();
   const key = signingKey();
-  if (!session || !key || !origin || request.headers.get("origin") !== origin ||
+  if (!session || !isOwnerGoogleEmail(session.email) || !key || !origin || request.headers.get("origin") !== origin ||
       (session.expiresAt <= Date.now() && !session.refreshToken)) {
     return new Response(null, {status:401});
   }

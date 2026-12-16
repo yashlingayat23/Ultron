@@ -74,10 +74,25 @@ export async function readGoogleSession(): Promise<StoredGoogleSession | null> {
   const raw = store.get(GOOGLE_SESSION_COOKIE)?.value;
   if (!raw) return null;
   const session = decryptJson<StoredGoogleSession>(raw);
-  const owner = process.env.ULTRON_OWNER_EMAIL?.trim().toLowerCase();
-  if (!session?.subject || !session.email || (owner && session.email !== owner) ||
-      (!owner && process.env.NODE_ENV === "production")) return null;
+  if (!session?.subject || !session.accessToken || !canSignInWithGoogleEmail(session.email)) return null;
   return session;
+}
+
+export function isOwnerGoogleEmail(email?: string): boolean {
+  const owner = process.env.ULTRON_OWNER_EMAIL?.trim().toLowerCase();
+  return !!owner && email?.toLowerCase() === owner;
+}
+
+export function publicGoogleSignInEnabled(): boolean {
+  return process.env.ULTRON_ALLOW_PUBLIC_SIGN_IN !== "false";
+}
+
+export function canSignInWithGoogleEmail(email?: string): boolean {
+  return !!email && (publicGoogleSignInEnabled() || isOwnerGoogleEmail(email));
+}
+
+export function googleSignInEnabled(): boolean {
+  return isGoogleOAuthConfigured() && (publicGoogleSignInEnabled() || !!process.env.ULTRON_OWNER_EMAIL?.trim());
 }
 
 export async function writeGoogleSession(
