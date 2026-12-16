@@ -283,7 +283,7 @@ export default function GoogleHubPage() {
                 Google Command Hub
               </h1>
               <p className="text-xs text-[#8b93a7]">
-                {status?.connected ? (status.isOwner ? "Owner account" : "You can control this laptop through the local agent. Cloud AI and cloud voice are owner-only.") : status?.publicSignIn ? "Sign in with any verified Google account." : "Sign in to Ultron first."} Connect Calendar and YouTube separately.
+                {status?.connected ? (status.isOwner ? "Owner account" : "Cloud AI and voice are enabled. Check your usage in Tools.") : status?.publicSignIn ? "Sign in with any verified Google account." : "Sign in to Ultron first."} Connect Calendar and YouTube separately.
               </p>
             </div>
           </div>

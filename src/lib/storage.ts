@@ -172,7 +172,10 @@ export function getRelevantMemories(query: string, limit = 15): MemoryItem[] {
 }
 
 export function getChatHistory(): ChatMessage[] {
-  return safeRead<ChatMessage[]>(KEYS.chat, []);
+  const history = safeRead<ChatMessage[]>(KEYS.chat, []);
+  // Older clients persisted billing denials as assistant answers.
+  return history.filter(m => !(m.role === "assistant" &&
+    m.content === "Neural core alert, Boss: Cloud AI and cloud voice are available to the workspace owner only."));
 }
 
 export function saveChatHistory(messages: ChatMessage[]): void {

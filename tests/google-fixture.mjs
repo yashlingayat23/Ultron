@@ -2,6 +2,12 @@
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input);
+  if (url.startsWith("https://generativelanguage.googleapis.com/")) {
+    return Response.json({candidates:[{content:{role:"model",parts:[{text:JSON.stringify({reply:"Hello from the test provider."})}]}}]});
+  }
+  if (url.startsWith("https://api.elevenlabs.io/")) {
+    return new Response("test-audio",{headers:{"Content-Type":"audio/mpeg"}});
+  }
   if (url === "https://oauth2.googleapis.com/token") {
     const params = new URLSearchParams(init?.body ?? await input.text());
     return Response.json({access_token: params.get("code"), expires_in: 3600});

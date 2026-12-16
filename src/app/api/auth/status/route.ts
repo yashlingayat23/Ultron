@@ -1,4 +1,4 @@
-import {usageSnapshot} from "@/lib/server/guard";
+import { usage } from "@/lib/server/usage";
 import { connection, NextResponse } from "next/server";
 import {
   getGoogleRedirectUri,
@@ -21,7 +21,8 @@ export async function GET(request: Request) {
     isOwner,
     signInEnabled: googleSignInEnabled(),
     publicSignIn: publicGoogleSignInEnabled(),
-    usage: isOwner || process.env.NODE_ENV === "development" ? usageSnapshot() : undefined,
+    usage: session || process.env.NODE_ENV === "development"
+      ? usage.snapshot(isOwner ? undefined : session?.subject) : undefined,
   }, {
     headers: { "Cache-Control": "no-store" },
   });

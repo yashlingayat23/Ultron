@@ -6,11 +6,11 @@ Ultron is a personal Next.js assistant for voice, chat, meeting notes, Google se
 
 Use Node.js 22.18+ or a newer supported release with native TypeScript stripping for tests. Install with `npm ci`. Copy `.env.example` to `.env.local` if you do not already have a local configuration. Keep credentials out of Git. Run `npm run dev -- --hostname 127.0.0.1` and visit http://localhost:3000.
 
-Development permits local AI requests without sign-in. Keep the development server private. Any verified Google account can sign in by default. Set `ULTRON_ALLOW_PUBLIC_SIGN_IN=false` to restrict login to the owner. Keep ULTRON_OWNER_EMAIL set to the owner’s exact address for the desktop verification key, cloud speech and paid AI. Set NEXT_PUBLIC_APP_URL to the canonical origin, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the web OAuth credentials, and AUTH_SECRET to a random secret of at least 32 bytes. Keep the same secret across servers and restarts. Changing it invalidates sessions and prevents reading older encrypted Drive backups.
+Development permits local AI requests without sign-in. Keep the development server private. Any verified Google account can sign in by default. Set `ULTRON_ALLOW_PUBLIC_SIGN_IN=false` to restrict login to the owner. Keep ULTRON_OWNER_EMAIL set to the owner’s exact address for the desktop verification key and shared usage reporting. Set NEXT_PUBLIC_APP_URL to the canonical origin, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the web OAuth credentials, and AUTH_SECRET to a random secret of at least 32 bytes. Keep the same secret across servers and restarts. Changing it invalidates sessions and prevents reading older encrypted Drive backups.
 
 Register the exact origin with /api/auth/callback/google appended in Google Cloud. Enable Calendar and YouTube Data API v3. Enable Drive and Gmail APIs only for the corresponding optional features. Add test users during testing. For general sign-in, configure the Google OAuth audience as External and publish the OAuth app. Basic login requests only identity scopes. Calendar, YouTube, Drive and Gmail permissions are separate and may require Google verification. Existing Google sessions require a fresh sign-in.
 
-Gemini uses GEMINI_API_KEY and optionally GEMINI_MODEL. Cloud speech uses ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID. Browser voice is available under Tools. Protected POST requests have body limits, a burst limit of 30 per minute and a default daily limit of 300 per process, configurable with ULTRON_DAILY_LIMIT. Counts reset on restart and do not aggregate across serverless instances. Configure provider quotas independently.
+Gemini uses GEMINI_API_KEY and optionally GEMINI_MODEL. Cloud speech uses ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID. Browser voice is available under Tools. Protected POST requests have body limits, a burst limit of 30 per minute and a default daily limit of 300 per process, configurable with ULTRON_DAILY_LIMIT. Each non-owner Google account also has a default limit of 6 per minute and 30 per UTC day per process (ULTRON_MEMBER_MINUTE_LIMIT and ULTRON_MEMBER_DAILY_LIMIT). Chat and cloud voice count separately. All verified accounts use the deployment’s paid provider quota. Counts reset on restart and do not aggregate across serverless instances. Configure provider quotas independently.
 
 ## Using the assistant
 
@@ -61,7 +61,7 @@ In Core, choose **Local wake · Whisper**, allow microphone and local network ac
 | Open my project in VS Code and run it | Opens the configured project and asks before running its npm dev script and hooks. Set ULTRON_PROJECT_DIR in the agent environment to change the default Ultron repository. Use only trusted code. |
 | Plan a laptop task, prepare my workspace for writing and research | Gemini proposes up to five predefined actions. Review the list before execution. |
 
-Cloud planning and vision use owner access. The local commands use the signed-in laptop link. Application availability, accessibility support and hardware vary. Windows confirmations are required for sensitive operations. Commands cannot run arbitrary shell instructions or bypass protected Windows dialogs.
+All verified accounts can use cloud planning and vision. The local commands use the signed-in laptop link. Application availability, accessibility support and hardware vary. Windows confirmations are required for sensitive operations. Commands cannot run arbitrary shell instructions or bypass protected Windows dialogs.
 
 ## Verification
 

@@ -57,6 +57,7 @@ export default function HomePage() {
   const [input, setInput] = useState("");
   const [isThinking, setIsThinking] = useState(false);
   const [actionHint,setActionHint] = useState("");
+  const [requestError,setRequestError] = useState("");
   const [prefs, setPrefs] = useState<VoicePrefs>(DEFAULT_VOICE_PREFS);
   const [memoryCount, setMemoryCount] = useState(0);
 
@@ -137,6 +138,7 @@ export default function HomePage() {
       const text = rawText.trim();
       if (!text || busy.current) return;
       busy.current = true;
+      setRequestError("");
       setIsThinking(true);
       stopAudio.current();
       const controller = new AbortController();
@@ -153,9 +155,9 @@ export default function HomePage() {
         timestamp: new Date().toISOString(),
       };
 
-      const nextHistory = [...messagesRef.current, userMsg].slice(-59);
+      const previous = messagesRef.current;
+      const nextHistory = [...previous, userMsg].slice(-59);
       setMessages(nextHistory);
-      saveChatHistory(nextHistory);
       setInput("");
 
       try {
@@ -270,19 +272,10 @@ export default function HomePage() {
         saveChatHistory(finalMessages);
       } catch (err) {
         if (controller.signal.aborted) return;
-        const errMsg: ChatMessage = {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content:
-            err instanceof Error
-              ? `Neural core alert, Boss: ${err.message}`
-              : "Neural core encountered an unexpected anomaly, Boss.",
-          timestamp: new Date().toISOString(),
-        };
-        const finalMessages = [...nextHistory, errMsg];
-        messagesRef.current = finalMessages;
-        setMessages(finalMessages);
-        saveChatHistory(finalMessages);
+        setRequestError(err instanceof Error ? err.message : "Request failed. Try again.");
+        messagesRef.current = previous;
+        setMessages(previous);
+        setInput(draft => draft || text);
       } finally {
         busy.current = false;
         setActionHint("");
@@ -682,6 +675,7 @@ export default function HomePage() {
                   messagesRef.current = [];
                   voice.stopSpeaking();
                   clearChatHistory();
+                  setRequestError("");
                   setMessages([]);
                 }}
                 aria-label="Clear chat history"
@@ -870,6 +864,12 @@ export default function HomePage() {
           </div>
 
           {/* Docked Command Input */}
+          {requestError && (
+            <div role="alert" className="flex items-center justify-between gap-3 px-4 py-2 text-sm text-amber-200">
+              <span>{requestError}</span>
+              <button type="button" className="underline" onClick={()=>setRequestError("")}>Dismiss</button>
+            </div>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();

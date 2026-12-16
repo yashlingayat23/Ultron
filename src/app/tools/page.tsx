@@ -85,7 +85,7 @@ export default function ToolsPage() {
   }
   return <div className="max-w-6xl mx-auto px-4 py-6 space-y-5">
     <h1 className="font-display text-2xl font-bold">Assistant tools</h1>
-    {usage && <p className="text-xs text-zinc-400">Protected requests today on this server · {usage.count} / {usage.limit} · resets at midnight UTC or restart</p>}
+    {usage && <p className="text-xs text-zinc-400">Requests used today on this server · {usage.count} / {usage.limit} · resets at midnight UTC or restart</p>}
     {notice && <p role="status" className="text-amber-300 text-sm">{notice}</p>}
     <div className="grid lg:grid-cols-2 gap-5 items-start">
       <section className={panel}>

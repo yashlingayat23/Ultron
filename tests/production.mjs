@@ -7,7 +7,7 @@ const port=40000+Math.floor(Math.random()*10000);
 const origin="http://127.0.0.1:"+port;
 process.env.AUTH_SECRET = randomBytes(32).toString("hex");
 const server=spawn(process.execPath,["--import","./tests/google-fixture.mjs","node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",String(port)],{
-  env:{...process.env,NEXT_PUBLIC_APP_URL:origin,ULTRON_OWNER_EMAIL:"test@example.org",ULTRON_ALLOW_PUBLIC_SIGN_IN:"true",GOOGLE_CLIENT_ID:"test",GOOGLE_CLIENT_SECRET:"test",GEMINI_API_KEY:"",ELEVENLABS_API_KEY:""},
+  env:{...process.env,NEXT_PUBLIC_APP_URL:origin,ULTRON_OWNER_EMAIL:"test@example.org",ULTRON_ALLOW_PUBLIC_SIGN_IN:"true",GOOGLE_CLIENT_ID:"test",GOOGLE_CLIENT_SECRET:"test",GEMINI_API_KEY:"test",ELEVENLABS_API_KEY:"test",ELEVENLABS_VOICE_ID:"test",ULTRON_MEMBER_DAILY_LIMIT:"3",ULTRON_MEMBER_MINUTE_LIMIT:"6"},
   windowsHide:true,stdio:["ignore","pipe","inherit"]
 });
 try {
@@ -61,9 +61,19 @@ try {
   assert.equal(signedIn.email,"member@example.org");
   assert.equal(signedIn.connected,true);
   assert.equal(signedIn.isOwner,false);
-  assert.equal(signedIn.usage,undefined);
-  assert.equal((await fetch(origin+"/api/chat",{method:"POST",headers,body:"{}"})).status,403);
-  assert.equal((await fetch(origin+"/api/desktop/plan",{method:"POST",headers,body:"{}"})).status,403);
+  assert.deepEqual(signedIn.usage,{count:0,limit:3});
+  const post = (path,body) => fetch(origin+"/api/"+path,{method:"POST",headers,body:JSON.stringify(body)});
+  const chat = await post("chat",{message:"Hello"});
+  assert.equal(chat.status,200);
+  assert.equal((await chat.json()).reply,"Hello from the test provider.");
+  const voice = await post("tts",{text:"Hello"});
+  assert.equal(voice.status,200);
+  assert.equal(await voice.text(),"test-audio");
+  assert.equal((await post("desktop/plan",{})).status,400);
+  const limited = await post("chat",{message:"Hello again"});
+  assert.equal(limited.status,429);
+  assert.ok(Number(limited.headers.get("Retry-After"))>0);
+  assert.equal((await (await fetch(origin+"/api/auth/status",{headers})).json()).usage.count,3);
   assert.match((await callback("unverified")).headers.get("location"),/verified_email_required/);
   assert.equal((await fetch(origin+"/api/desktop/link",{method:"POST"})).status,401);
   for(const path of ["/","/google","/memory","/brief","/tools"]) {

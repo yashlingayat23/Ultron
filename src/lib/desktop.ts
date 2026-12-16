@@ -1,6 +1,6 @@
 "use client";
 
-import { isSignedInProfile, isOwnerProfile, profileKey } from "./storage.ts";
+import { isSignedInProfile, profileKey } from "./storage.ts";
 
 /**
  * Desktop automation client.
@@ -219,8 +219,6 @@ export async function runDesktopAction(
   action: DesktopAction, signal?: AbortSignal
 ): Promise<DesktopActionResult> {
   if (!mayUseDesktop()) return tryBrowserFallback(action) ?? {ok:false, action, message:"Sign in with Google to control this laptop."};
-  if (action.type === "screen" && !isOwnerProfile() && process.env.NODE_ENV !== "development")
-    return {ok:false,action,message:"Gemini vision requires the owner account. Try 'list screen controls' for a local readout."};
   let settings = getDesktopLink();
   if (!settings.token && await reconnectDesktop()) settings = getDesktopLink();
 
