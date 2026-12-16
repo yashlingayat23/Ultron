@@ -521,6 +521,19 @@ Return ONLY valid JSON (no markdown fences if possible, or inside \`\`\`json ...
   };
 }
 
+export async function planDesktop(goal: string, options: string[]): Promise<unknown> {
+  const result = await generateWithFallback({
+    contents: goal,
+    config: {
+      temperature: 0,
+      systemInstruction: "Suggest up to five ordered desktop steps from the provided enum. Do not invent work, omit requested actions, or claim execution. Return [] for ambiguous, unsupported or negated requests.",
+      responseMimeType: "application/json",
+      responseSchema: {type:Type.ARRAY,items:{type:Type.STRING,enum:options}},
+    }
+  },{fast:true});
+  return JSON.parse(result.text || "[]");
+}
+
 export async function research(prompt:string, file?:{mimeType:string;data:string}, web=false) {
   const result = await generateWithFallback({
     contents:[{role:"user",parts:[{text:prompt},...(file ? [{inlineData:file}] : [])]}],

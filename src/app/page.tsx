@@ -49,11 +49,13 @@ import type {
   VoicePrefs,
 } from "@/lib/types";
 import { useUltronVoice } from "@/lib/useUltronVoice";
+import { planOptions } from "@/lib/desktopPlan";
 
 export default function HomePage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isThinking, setIsThinking] = useState(false);
+  const [actionHint,setActionHint] = useState("");
   const [prefs, setPrefs] = useState<VoicePrefs>(DEFAULT_VOICE_PREFS);
   const [memoryCount, setMemoryCount] = useState(0);
 
@@ -139,7 +141,11 @@ export default function HomePage() {
       const controller = new AbortController();
       turn.current = controller;
 
+      const web = /^(?:web|research)\s+/i.test(text);
+      const goal = text.match(/^(?:hey )?(?:ultron[, ]+)?plan (?:a )?(?:desktop|laptop) task[,: ]+(.+)$/i)?.[1];
+      let steps = web ? [] : parseDesktopSteps(text);
       const userMsg: ChatMessage = {
+        localOnly: !!goal || steps.length > 0,
         id: crypto.randomUUID(),
         role: "user",
         content: text,
@@ -152,30 +158,50 @@ export default function HomePage() {
       setInput("");
 
       try {
-        const web = /^(?:web|research)\s+/i.test(text);
-        const steps = web ? [] : parseDesktopSteps(text);
+        if (goal) {
+          const response = await fetch("/api/desktop/plan", {
+            method:"POST",headers:{"Content-Type":"application/json"},
+            signal:controller.signal,body:JSON.stringify({goal}),
+          });
+          const plan = await response.json();
+          if (!response.ok) throw new Error(plan.error || "Could not plan this task.");
+          const commands: string[] = plan.steps;
+          if (!Array.isArray(commands) || !commands.length || commands.length > 5 ||
+              commands.some(item=>!planOptions.includes(item) || parseDesktopSteps(item).length !== 1))
+            throw new Error("No complete supported plan. Try individual commands.");
+          steps = commands.flatMap(parseDesktopSteps);
+        }
         if (steps.length) {
+          const batch = !!goal || steps.length > 1;
+          if (batch && !window.confirm("Run these steps in order?\n\n" + steps.map((step,i)=>
+            (i+1)+". "+describeDesktopAction(step)).join("\n"))) throw new Error("Plan cancelled.");
           const results = [];
           for (const step of steps) {
-            const sensitive = steps.length > 1 || ["close_app","type_text","lock_screen","media","open_url","new_tab"].includes(step.type);
+            const sensitive = ["close_app","type_text","lock_screen","media","open_url","new_tab"].includes(step.type);
             const detail = step.type === "type_text" ? "Type into the focused window in 3 seconds?\n" + step.text :
               describeDesktopAction(step) + " " + (step.type === "new_tab" ? step.url || "" : "");
             const approved = !sensitive || window.confirm(detail);
             if (approved && step.type === "type_text") await new Promise(resolve => setTimeout(resolve,3000));
             if (controller.signal.aborted) return;
-            const outcome = approved ? await runDesktopAction(step) : {ok:false,message:"Cancelled."};
+            setActionHint(["inspect","click","scroll","shortcut","copy_word"].includes(step.type)
+              ? "Switch to the target window within 3 seconds, then check the Windows prompt."
+              : describeDesktopAction(step) + " · Check Windows for a confirmation.");
+            const outcome = approved ? await runDesktopAction(step,controller.signal) : {ok:false,message:"Cancelled."};
             if (controller.signal.aborted) return;
             results.push(outcome);
             if (!outcome.ok) break;
           }
           const result = {ok:results.every(r=>r.ok),message:results.map(r=>r.message).join(" ")};
-          const answer: ChatMessage = {id:crypto.randomUUID(),role:"assistant",content:result.message,
+          const answer: ChatMessage = {id:crypto.randomUUID(),role:"assistant",content:result.message,localOnly:true,
             timestamp:new Date().toISOString(),desktopAction:{label:steps.slice(0,results.length).map(describeDesktopAction).join(" → "),...result}};
           const final = [...nextHistory,answer];
           messagesRef.current = final;
           setMessages(final);
           saveChatHistory(final);
-          if (prefs.autoSpeak) void speakRef.current?.(result.message);
+          if (prefs.autoSpeak) {
+            const privateOutput = steps.some(step=>["inspect","screen","shortlist","click","shortcut","copy_word","scroll"].includes(step.type));
+            void speakRef.current?.(privateOutput ? (result.ok ? "Done. Check the details in Core." : "Please check the laptop command in Core.") : result.message);
+          }
           return;
         }
         const relevantMemories = getRelevantMemories(text, 12);
@@ -188,7 +214,7 @@ export default function HomePage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(web ? {web:true,prompt:text} : {
             message: text,
-            history: nextHistory.slice(0,-1).slice(-6).map((m) => ({
+            history: nextHistory.slice(0,-1).filter(m=>!m.localOnly && !m.desktopAction).slice(-6).map((m) => ({
               role: m.role,
               content: m.content,
             })),
@@ -258,6 +284,7 @@ export default function HomePage() {
         saveChatHistory(finalMessages);
       } finally {
         busy.current = false;
+        setActionHint("");
         setIsThinking(false);
       }
     },
@@ -268,6 +295,7 @@ export default function HomePage() {
   const voice = useUltronVoice({
     speechLang: prefs.speechLang,
     alwaysListen: prefs.alwaysListen,
+    localWake: prefs.localWake,
     wakeWordEnabled: prefs.wakeWordEnabled,
     isBusy: isThinking || confirming || isSummarizingMeeting,
     onCommand: sendToUltron,
@@ -411,13 +439,14 @@ export default function HomePage() {
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-xs rounded-xl border border-white/15 px-3 py-2">
             <Ear size={15}/> Voice mode
-            <select className="bg-[#121217]" value={!prefs.alwaysListen ? "manual" : prefs.wakeWordEnabled ? "wake" : "continuous"}
+            <select className="bg-[#121217]" value={!prefs.alwaysListen ? "manual" : prefs.localWake ? "local" : prefs.wakeWordEnabled ? "wake" : "continuous"}
               onChange={e => {
                 voice.stopListening();
-                updatePrefs({alwaysListen:e.target.value !== "manual",wakeWordEnabled:e.target.value === "wake"});
+                updatePrefs({alwaysListen:e.target.value !== "manual",wakeWordEnabled:["local","wake"].includes(e.target.value),localWake:e.target.value === "local"});
               }}>
               <option value="manual">Push to talk</option>
               <option value="wake">Hey Ultron</option>
+              {isSignedInProfile() && <option value="local">Local wake · Whisper</option>}
               <option value="continuous">Always listen</option>
             </select>
           </label>
@@ -502,7 +531,7 @@ export default function HomePage() {
             <UltronCore
               state={coreState}
               audioLevel={voice.audioLevel}
-              listeningMode={!prefs.alwaysListen ? "Push to talk" : prefs.wakeWordEnabled ? "Say Hey Ultron, then your command" : "Listening continuously · Tap to pause"}
+              listeningMode={!prefs.alwaysListen ? "Push to talk" : prefs.localWake ? "Hey Ultron · Local English · Keep Core open" : prefs.wakeWordEnabled ? "Say Hey Ultron, then your command" : "Listening continuously · Tap to pause"}
               onClick={handleMicPress}
             />
 
@@ -814,7 +843,7 @@ export default function HomePage() {
             {isThinking && (
               <div className="flex justify-start">
                 <div className="rounded-2xl rounded-bl-sm border border-white/10 border-l-2 border-l-[#ff2a3d] bg-[#121217] px-4 py-3 font-mono text-xs text-[#b2aeb8]">
-                  ULTRON is calculating response...
+                  {actionHint || "ULTRON is calculating response..."}
                 </div>
               </div>
             )}

@@ -96,7 +96,7 @@ export function DesktopLinkModal({
                 Desktop Automation Link
               </h2>
               <p className="text-xs text-[#b2aeb8]">
-                Control Chrome, Notepad, apps &amp; searches on this laptop.
+                Use voice commands with your linked Windows laptop.
               </p>
             </div>
           </div>
@@ -138,6 +138,11 @@ export function DesktopLinkModal({
           </p>
         </div>
 
+        <details className="text-xs text-[#b2aeb8]">
+          <summary className="cursor-pointer text-white">Voice commands and local Whisper setup</summary>
+          <p className="mt-2">Run <code>npm run agent:setup</code> once with Python 3.12 for advanced commands. Choose Local wake in Core and keep it open or minimized. Say “Hey Ultron, open Chrome”.</p>
+          <p className="mt-2">Try “List screen controls”, “Click the Download button”, “Copy this and paste it into Word”, “Set brightness to 50 percent” or “Organize Downloads”. Switch to the target window within three seconds and review any Windows prompt.</p>
+        </details>
         {!status.paired && isSignedInProfile() && (
           <button type="button" disabled={status.checking} className="rounded-xl border border-white/20 p-3 text-sm"
             onClick={async () => {

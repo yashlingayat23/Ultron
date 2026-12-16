@@ -13,6 +13,7 @@
  * Run:  npm run agent
  */
 import http from "node:http";
+import { advanced, windowsTask } from "./windows.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -36,6 +37,10 @@ const challenges = new Map();
 let autoBlocked = false;
 let paused = false;
 const sessions = new Map();
+function revoke(token) {
+  sessions.get(token)?.controller.abort();
+  sessions.delete(token);
+}
 let code;
 function rotateCode() {
   code = crypto.randomBytes(24).toString("base64url");
@@ -319,7 +324,8 @@ const server = http.createServer((req, res) => {
     send(
       res,
       200,
-      { ok: true, agent: "ultron-desktop", version: VERSION, platform: process.platform, paired: authed },
+      { ok: true, agent: "ultron-desktop", version: VERSION, platform: process.platform, paired: authed,
+        windowsActions: IS_WIN && fs.existsSync(path.join(__dirname,".venv","Scripts","python.exe")) },
       origin
     );
     return;
@@ -352,31 +358,44 @@ const server = http.createServer((req, res) => {
       rotateCode();
       if (origin === ownerOrigin) autoBlocked = false;
     }
-    for (const [key, session] of sessions) if (session.until <= Date.now()) sessions.delete(key);
+    for (const [key, session] of sessions) if (session.until <= Date.now()) revoke(key);
     const token = crypto.randomBytes(32).toString("base64url");
-    sessions.set(token, {origin, until: Date.now() + 12 * 3600000});
+    sessions.set(token, {origin, until: Date.now() + 12 * 3600000, controller:new AbortController()});
     return send(res, 200, {ok: true, token, version:VERSION}, origin);
   }
 
   if (req.method === "POST" && url.pathname === "/revoke") {
     const token = req.headers["x-ultron-token"];
-    if (validSession(token, origin)) sessions.delete(token);
+    if (validSession(token, origin)) revoke(token);
     return send(res, 200, {ok: true}, origin);
   }
 
-  if (req.method === "POST" && url.pathname === "/action") {
+  if (req.method === "POST" && ["/action","/transcribe"].includes(url.pathname)) {
     if (!validSession(req.headers["x-ultron-token"], origin)) {
       send(res, 401, { ok: false, error: "Invalid pairing token." }, origin);
       return;
     }
-    let raw = "";
+    const audio = url.pathname === "/transcribe";
+    const parts = [];
+    let size = 0;
+    const controller = new AbortController();
+    res.on("close", () => controller.abort());
     req.on("data", (chunk) => {
-      raw += chunk;
-      if (raw.length > 10_000) req.destroy();
+      size += chunk.length;
+      if (size > (audio ? 480000 : 10000)) return req.destroy();
+      parts.push(chunk);
     });
     req.on("end", async () => {
       try {
-        const body = JSON.parse(raw || "{}");
+        if (paused || !validSession(req.headers["x-ultron-token"],origin)) return send(res,401,{ok:false},origin);
+        const raw = Buffer.concat(parts);
+        if (audio && (!size || size % 2)) return send(res,400,{ok:false},origin);
+        const body = audio ? null : JSON.parse(raw.toString("utf8"));
+        if (audio || advanced.has(body.type)) {
+          const session = sessions.get(req.headers["x-ultron-token"]);
+          const result = await windowsTask(audio ? raw : body,AbortSignal.any([controller.signal,session.controller.signal]));
+          return send(res,200,{ok:true,...result},origin);
+        }
         const handler = Object.hasOwn(handlers, body.type) ? handlers[body.type] : null;
         if (!handler) {
           send(res, 400, { ok: false, error: `Unsupported action "${body.type}".` }, origin);
@@ -410,7 +429,7 @@ function showTray() {
     for (const line of lines) {
       if (line === "quit") process.exit(0);
       if (line === "revoke" || line === "pause") {
-        sessions.clear();
+        for (const token of sessions.keys()) revoke(token);
         challenges.clear();
         autoBlocked = line === "revoke";
         rotateCode();

@@ -32,6 +32,29 @@ For automatic linking on this laptop, run `node desktop-agent/enable-owner-link.
 
 For manual linking, choose Link Laptop. Paste the one-time code from the tray or desktop-agent/.agent-token. The code rotates every ten minutes and after pairing. Sessions are bound to the site and last up to 12 hours in the tab. Disconnect to revoke a session. Restart the agent to revoke all sessions. Mobile browser actions are limited to browser fallbacks.
 
+## Windows voice commands
+
+For the advanced commands install Python 3.12 and run `npm run agent:setup` once from the repository root. This creates a local Python environment and downloads the English Whisper tiny model. Restart the agent after upgrading its code. Keep the agent running as your ordinary Windows user. It never needs administrator privileges. Other accounts using this Windows session can interact with the same files and open applications. Use separate Windows profiles on shared devices.
+
+In Core, choose **Local wake · Whisper**, allow microphone and local network access, and say **Hey Ultron, open Chrome** in one phrase. Leave Core open. It can be minimized while the browser keeps microphone capture active. Closing Core, suspending the browser or sleeping Windows interrupts listening. Escape pauses it. The local mode uses browser microphone capture and sends bounded audio clips only to the paired loopback agent. Transcription runs on the CPU. Background speech can trigger it, and clips spoken during transcription can be missed. Normal chat, cloud speech and AI tasks still use their configured providers.
+
+| Try saying | Expected behavior |
+| --- | --- |
+| Open Chrome, Spotify and VS Code | Review the ordered list before launching up to five apps. |
+| List screen controls | Switch to the target window within three seconds. A Windows dialog asks before reading accessible control names into local history. |
+| Click the Download button | Switch to the target window and confirm. The control must have a unique matching accessible name. |
+| Scroll down, press next tab, or press save | Say one shortcut at a time. Check the target title before confirming. |
+| Copy this and paste it into Word | Select text first. Approving replaces clipboard contents and inserts plain text into a new unsaved Word document. |
+| Explain what's on my screen | After approval, one primary-display screenshot goes to Gemini. Hide sensitive content before approving. |
+| Organize my Downloads folder | Preview a batch of supported files. Existing destinations are skipped. Say “Undo Downloads organization” to reverse the last batch. |
+| Set brightness to 50 percent | Confirm the change on a supported display. The range is 5–100 percent. |
+| Open Photoshop and create a new document | Opens the new document dialog in an installed Adobe Photoshop. Choose the final settings yourself. |
+| Search for internships and shortlist them | Approve a public DuckDuckGo search in a separate Microsoft Edge session. Returns up to five result links without submitting applications. |
+| Open my project in VS Code and run it | Opens the configured project and asks before running its npm dev script and hooks. Set ULTRON_PROJECT_DIR in the agent environment to change the default Ultron repository. Use only trusted code. |
+| Plan a laptop task, prepare my workspace for writing and research | Gemini proposes up to five predefined actions. Review the list before execution. |
+
+Cloud planning and vision use owner access. The local commands use the signed-in laptop link. Application availability, accessibility support and hardware vary. Windows confirmations are required for sensitive operations. Commands cannot run arbitrary shell instructions or bypass protected Windows dialogs.
+
 ## Verification
 
 Run these from the project root.

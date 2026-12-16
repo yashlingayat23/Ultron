@@ -2,6 +2,7 @@
 
 import { getVoicePrefs } from "./storage";
 import { wakeCommand } from "./validation";
+import { listenLocally } from "./localVoice";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 interface SpeechRecognitionAlternativeLike {
@@ -57,6 +58,7 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 export interface UseUltronVoiceOptions {
   speechLang: "en-IN" | "en-US";
   alwaysListen: boolean;
+  localWake?: boolean;
   wakeWordEnabled?: boolean;
   isBusy?: boolean;
   onCommand: (transcript: string) => void;
@@ -65,13 +67,14 @@ export interface UseUltronVoiceOptions {
 export function useUltronVoice({
   speechLang,
   alwaysListen,
+  localWake = false,
   wakeWordEnabled = true,
   isBusy = false,
   onCommand,
 }: UseUltronVoiceOptions) {
   const speechSupported = useSyncExternalStore(
     emptySubscribe,
-    () => Boolean(getSpeechRecognitionCtor()),
+    () => localWake ? !!navigator.mediaDevices && !!window.AudioWorkletNode : Boolean(getSpeechRecognitionCtor()),
     () => false
   );
 
@@ -391,6 +394,11 @@ export function useUltronVoice({
     }
 
     const Ctor = getSpeechRecognitionCtor();
+    if (localWake && alwaysListen) {
+      setVoiceError(null);
+      setMicArmed(true);
+      return;
+    }
     if (!Ctor) {
       setVoiceError(
         "Speech recognition isn't supported in this browser. Use Chrome, Edge, or Safari."
@@ -489,7 +497,7 @@ export function useUltronVoice({
       setIsListening(false);
       setVoiceError("Could not start microphone. Tap again to retry.");
     }
-  }, [alwaysListen, speechLang, stopMeter, stopSpeaking]);
+  }, [alwaysListen, localWake, speechLang, stopMeter, stopSpeaking]);
 
   // Arm once at launch or after a mode change. Explicit pauses survive renders.
   useEffect(() => {
@@ -499,10 +507,23 @@ export function useUltronVoice({
       setMicArmed(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [alwaysListen, wakeWordEnabled, speechSupported]);
+  }, [alwaysListen, localWake, wakeWordEnabled, speechSupported]);
 
   // Hands-free loop
   useEffect(() => {
+    if (localWake && alwaysListen && micArmed && !isMeetingRecording && !isSpeaking && !isBusy) {
+      return listenLocally(() => {
+        setVoiceError(null);
+        setIsListening(true);
+      }, text => {
+        if (micArmedRef.current && !isBusyRef.current && !isSpeakingRef.current && !isMeetingRef.current)
+          onCommandRef.current(text);
+      }, message => {
+        setVoiceError(message);
+        setMicArmed(false);
+        setIsListening(false);
+      });
+    }
     const Ctor = getSpeechRecognitionCtor();
     if (
       !Ctor ||
@@ -669,6 +690,7 @@ export function useUltronVoice({
     };
   }, [
     alwaysListen,
+    localWake,
     wakeWordEnabled,
     micArmed,
     speechLang,

@@ -15,6 +15,8 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
   const pin = join(dir,".owner-public.pem");
   await writeFile(pin,publicKey.export({type:"spki",format:"pem"}));
   await copyFile("desktop-agent/ultron-agent.mjs",script);
+  const helper = join(dir,"windows.mjs");
+  await copyFile("desktop-agent/windows.mjs",helper);
   const port = 51000+Math.floor(Math.random()*10000);
   const base = "http://127.0.0.1:"+port;
   const child = spawn(process.execPath,[script],{windowsHide:true,env:{...process.env,ULTRON_AGENT_PORT:String(port),ULTRON_ALLOWED_ORIGINS:""}});
@@ -23,6 +25,7 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
     await unlink(pin);
     await unlink(key);
     await unlink(script);
+    await unlink(helper);
     await rmdir(dir);
   });
   await once(child.stdout,"data");
@@ -30,9 +33,15 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
     method:path==="/health"?"GET":"POST",headers:{origin,"X-Ultron-Token":token},signal:AbortSignal.timeout(2000)});
   const code=await readFile(key,"utf8");
   assert.equal((await request("/pair")).status,401);
+  assert.equal((await request("/transcribe")).status,401);
+  assert.equal((await request("/action")).status,401);
   assert.equal((await request("/pair",code,"https://example.org")).status,403);
   const {token}=await (await request("/pair",code)).json();
   assert.ok(token && token!==code);
+  assert.equal((await request("/transcribe",token)).status,400);
+  const action = body => fetch(base+"/action",{method:"POST",headers:{origin:"http://localhost:3000","X-Ultron-Token":token},body:JSON.stringify(body)});
+  assert.equal((await action({type:"shell"})).status,400);
+  assert.match((await (await action({type:"inspect"})).json()).error,/agent:setup/);
   assert.equal((await request("/pair",code)).status,401);
   assert.equal((await (await request("/health",token)).json()).paired,true);
   assert.equal((await (await request("/health",token,"http://127.0.0.1:3000")).json()).paired,false);

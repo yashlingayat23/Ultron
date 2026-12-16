@@ -54,6 +54,7 @@ export interface ChatDesktopActionNote {
 }
 
 export interface ChatMessage {
+  localOnly?: boolean;
   id: string;
   role: "user" | "assistant";
   content: string;
@@ -72,6 +73,7 @@ export interface WatchlistStock {
 
 export interface VoicePrefs {
   voiceVersion?: number;
+  localWake?: boolean;
   rate?: number;
   engine?: string;
   speechLang: "en-IN" | "en-US";

@@ -63,6 +63,7 @@ try {
   assert.equal(signedIn.isOwner,false);
   assert.equal(signedIn.usage,undefined);
   assert.equal((await fetch(origin+"/api/chat",{method:"POST",headers,body:"{}"})).status,403);
+  assert.equal((await fetch(origin+"/api/desktop/plan",{method:"POST",headers,body:"{}"})).status,403);
   assert.match((await callback("unverified")).headers.get("location"),/verified_email_required/);
   assert.equal((await fetch(origin+"/api/desktop/link",{method:"POST"})).status,401);
   for(const path of ["/","/google","/memory","/brief","/tools"]) {
