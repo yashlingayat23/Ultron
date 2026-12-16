@@ -1,8 +1,9 @@
 import { createPrivateKey, createPublicKey, createHmac, sign } from "node:crypto";
 import { connection } from "next/server";
-import { isOwnerGoogleEmail, readGoogleSession } from "@/lib/server/google-oauth";
+import { readGoogleSession } from "@/lib/server/google-oauth";
 
-// Domain-separated Ed25519 seed. Only the public key is installed on the laptop.
+// Keep the original deployment key stable for already trusted laptops.
+// The owner email is a key namespace, not a restriction on the signed-in user.
 function signingKey() {
   const secret = process.env.AUTH_SECRET?.trim();
   const owner = process.env.ULTRON_OWNER_EMAIL?.trim().toLowerCase();
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
   const origin = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
   const session = await readGoogleSession();
   const key = signingKey();
-  if (!session || !isOwnerGoogleEmail(session.email) || !key || !origin || request.headers.get("origin") !== origin ||
+  if (!session || !key || !origin || request.headers.get("origin") !== origin ||
       (session.expiresAt <= Date.now() && !session.refreshToken)) {
     return new Response(null, {status:401});
   }

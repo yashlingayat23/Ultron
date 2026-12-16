@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseDesktopCommand,normalizeAgentUrl,parseDesktopSteps} from "../src/lib/desktop.ts";
+import {parseDesktopCommand,normalizeAgentUrl,parseDesktopSteps,runDesktopAction,getDesktopLink} from "../src/lib/desktop.ts";
 import {matches,validIntent,wakeCommand} from "../src/lib/validation.ts";
 import {addOrUpdateMemories,restoreMemories,getMemories,selectProfile,saveVoicePrefs,getVoicePrefs} from "../src/lib/storage.ts";
 import {createCalendarEvent,fetchTodaysCalendarEvents} from "../src/lib/server/google-apis.ts";
@@ -78,4 +78,37 @@ test("Hands-free launches for owner only and honors later manual mode",()=>{
   assert.equal(getVoicePrefs().wakeWordEnabled,false);
   saveVoicePrefs({...getVoicePrefs(),alwaysListen:false});
   assert.equal(getVoicePrefs().alwaysListen,false);
+});
+
+test("A signed-in member can link locally and open Chrome without sharing the token",async t=>{
+  const storage = new Map();
+  const previous = globalThis.window;
+  t.after(()=>{globalThis.window=previous;selectProfile("");});
+  globalThis.window = {
+    location:{origin:"https://ultron-vert-psi.vercel.app"},
+    dispatchEvent(){},
+    localStorage:{getItem:()=>null},
+    sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}
+  };
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async (url,options)=>{
+    const path = new URL(url,window.location.origin).pathname;
+    calls.push(path);
+    if(path==="/health") return Response.json({paired:false});
+    if(path==="/challenge") return Response.json({challenge:"a".repeat(43)});
+    if(path==="/api/desktop/link") return Response.json({proof:"proof"});
+    if(path==="/connect") return Response.json({token:"member-token"});
+    assert.equal(options.headers["X-Ultron-Token"],"member-token");
+    assert.deepEqual(JSON.parse(options.body),{type:"open_app",app:"chrome"});
+    return Response.json({ok:true});
+  });
+  const [command]=parseDesktopSteps("Ultron, open Chrome");
+  selectProfile("guest");
+  assert.equal((await runDesktopAction(command)).ok,false);
+  assert.equal(calls.length,0);
+  selectProfile("member");
+  assert.equal((await runDesktopAction(command)).ok,true);
+  assert.deepEqual(calls,["/health","/challenge","/api/desktop/link","/connect","/action"]);
+  selectProfile("another");
+  assert.equal(getDesktopLink().token,"");
 });

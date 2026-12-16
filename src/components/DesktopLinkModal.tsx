@@ -1,6 +1,6 @@
 "use client";
 
-import { isOwnerProfile } from "@/lib/storage";
+import { isSignedInProfile } from "@/lib/storage";
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -47,7 +47,7 @@ export function DesktopLinkModal({
       setUrl(saved.url);
       setToken("");
       setStatus((s) => ({ ...s, checking: true }));
-      void reconnectDesktop(isOwnerProfile()).then(paired => {
+      void reconnectDesktop().then(paired => {
         setStatus({checking:false,online:paired,paired});
         onStatusChange?.(paired, paired);
       });
@@ -55,7 +55,7 @@ export function DesktopLinkModal({
     return () => cancelAnimationFrame(id);
   }, [open, onStatusChange]);
 
-  if (!open || (!isOwnerProfile() && process.env.NODE_ENV !== "development")) return null;
+  if (!open || (!isSignedInProfile() && process.env.NODE_ENV !== "development")) return null;
 
   async function handleSaveAndTest(e: React.FormEvent) {
     e.preventDefault();
@@ -138,10 +138,10 @@ export function DesktopLinkModal({
           </p>
         </div>
 
-        {!status.paired && isOwnerProfile() && (
+        {!status.paired && isSignedInProfile() && (
           <button type="button" disabled={status.checking} className="rounded-xl border border-white/20 p-3 text-sm"
             onClick={async () => {
-              const paired = await reconnectDesktop(true,true);
+              const paired = await reconnectDesktop(true);
               setStatus({checking:false,online:paired,paired,note:paired ? "Automatic link enabled." : "Allow local network access and check the laptop agent."});
               onStatusChange?.(paired,paired);
             }}>Reconnect automatically</button>

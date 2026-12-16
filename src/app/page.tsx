@@ -34,7 +34,7 @@ import {
   clearChatHistory,
   getChatHistory, archive, saveDraft, readDraft, historyFor,
   getMemories,
-  isOwnerProfile,
+  isSignedInProfile,
   getRelevantMemories,
   getVoicePrefs,
   saveChatHistory,
@@ -87,7 +87,7 @@ export default function HomePage() {
 
     let active = true;
     const syncDesktopLink = async () => {
-      const paired = await reconnectDesktop(isOwnerProfile());
+      const paired = await reconnectDesktop();
       if (active) setDesktopPaired(paired);
     };
     void syncDesktopLink();
@@ -163,7 +163,7 @@ export default function HomePage() {
             const approved = !sensitive || window.confirm(detail);
             if (approved && step.type === "type_text") await new Promise(resolve => setTimeout(resolve,3000));
             if (controller.signal.aborted) return;
-            const outcome = approved ? await runDesktopAction(step, isOwnerProfile()) : {ok:false,message:"Cancelled."};
+            const outcome = approved ? await runDesktopAction(step) : {ok:false,message:"Cancelled."};
             if (controller.signal.aborted) return;
             results.push(outcome);
             if (!outcome.ok) break;
@@ -457,7 +457,7 @@ export default function HomePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(isOwnerProfile() || process.env.NODE_ENV === "development") && <button
+          {(isSignedInProfile() || process.env.NODE_ENV === "development") && <button
             type="button"
             onClick={() => setDesktopModalOpen(true)}
             className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors ${

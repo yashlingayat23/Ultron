@@ -36,7 +36,12 @@ try {
   assert.equal(memberStatus.profile,"test-member");
   assert.equal(memberStatus.connected,true);
   assert.equal(memberStatus.isOwner,false);
-  assert.equal((await fetch(origin+"/api/desktop/link",{method:"POST",headers:{origin:site,"X-Ultron-Challenge":challenge,cookie:"ultron_google_session="+memberCookie}})).status,401);
+  const memberHeaders = {origin:site,"X-Ultron-Challenge":challenge,cookie:"ultron_google_session="+memberCookie};
+  const memberLink = await fetch(origin+"/api/desktop/link",{method:"POST",headers:memberHeaders});
+  assert.equal(memberLink.status,200);
+  assert.ok(verify(null, Buffer.from(site+"|"+challenge),key.publicKey,Buffer.from((await memberLink.json()).proof,"base64url")));
+  const foreign = await fetch(origin+"/api/desktop/link",{method:"POST",headers:{...memberHeaders,origin:"https://other.example"}});
+  assert.equal(foreign.status,401);
   const login = await fetch(origin+"/api/auth/google?mode=identity&returnTo=/",{redirect:"manual"});
   const google = new URL(login.headers.get("location"));
   assert.equal(google.origin,"https://accounts.google.com");

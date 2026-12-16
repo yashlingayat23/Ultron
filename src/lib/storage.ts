@@ -13,6 +13,7 @@ export function selectProfile(id: string, owner = false) {
   profile = id ? "ultron_" + id + "_" : "";
   ownerProfile = !!id && id !== "guest" && owner;
 }
+export function isSignedInProfile() { return !!profile && profile !== "ultron_guest_"; }
 export function isOwnerProfile() { return ownerProfile; }
 export function profileKey(key: string) { return profile + key; }
 

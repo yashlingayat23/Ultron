@@ -1,6 +1,6 @@
 "use client";
 
-import { isOwnerProfile, profileKey } from "./storage.ts";
+import { isSignedInProfile, profileKey } from "./storage.ts";
 
 /**
  * Desktop automation client.
@@ -46,7 +46,7 @@ const SETTINGS_KEY = "ultron_desktop_link_v2";
 const DISABLED = "ultron_desktop_auto_disabled";
 let pendingLink: Promise<boolean> | undefined;
 function mayUseDesktop() {
-  return isOwnerProfile() || (process.env.NODE_ENV === "development" &&
+  return isSignedInProfile() || (process.env.NODE_ENV === "development" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname));
 }
 let generation = 0;
@@ -55,7 +55,7 @@ export function autoLinkDisabled() {
   return window.localStorage.getItem(DISABLED) === "yes";
 }
 
-export async function reconnectDesktop(owner: boolean, explicit = false): Promise<boolean> {
+export async function reconnectDesktop(explicit = false): Promise<boolean> {
   if (isMobileBrowser() || !mayUseDesktop()) return false;
   if (explicit) window.localStorage.removeItem(DISABLED);
   if (autoLinkDisabled()) return false;
@@ -64,10 +64,10 @@ export async function reconnectDesktop(owner: boolean, explicit = false): Promis
   const key = profileKey(SETTINGS_KEY);
   pendingLink = (async () => {
     const settings = getDesktopLink();
-    if (!owner && !settings.token) return false;
+    if (!isSignedInProfile() && !settings.token) return false;
     const health = await pingDesktopAgent(settings);
     if (health.paired) return true;
-    if (!health.online || !owner || window.location.origin !== "https://ultron-vert-psi.vercel.app") return false;
+    if (!health.online || !isSignedInProfile() || window.location.origin !== "https://ultron-vert-psi.vercel.app") return false;
     const post = async (url: string, headers: Record<string,string> = {}) => {
       const response = await fetch(url, {method:"POST", headers, redirect:"error", signal:AbortSignal.timeout(6000)});
       if (!response.ok) throw new Error("Desktop connection unavailable");
@@ -150,7 +150,7 @@ function isLoopbackUrl(url: string): boolean {
 }
 
 export async function pairDesktopAgent(raw: string, code: string) {
-  if (!mayUseDesktop()) throw new Error("Laptop pairing is only available to the owner.");
+  if (!mayUseDesktop()) throw new Error("Sign in with Google to pair this laptop.");
   const key = profileKey(SETTINGS_KEY);
   const url = normalizeAgentUrl(raw);
   const res = await fetch(url + "/pair", {method:"POST", redirect:"error",
@@ -214,11 +214,11 @@ function tryBrowserFallback(action: DesktopAction): DesktopActionResult | null {
 }
 
 export async function runDesktopAction(
-  action: DesktopAction, owner = false
+  action: DesktopAction
 ): Promise<DesktopActionResult> {
-  if (!mayUseDesktop()) return tryBrowserFallback(action) ?? {ok:false, action, message:"Laptop controls are only available to the owner."};
+  if (!mayUseDesktop()) return tryBrowserFallback(action) ?? {ok:false, action, message:"Sign in with Google to control this laptop."};
   let settings = getDesktopLink();
-  if (!settings.token && owner && await reconnectDesktop(owner)) settings = getDesktopLink();
+  if (!settings.token && await reconnectDesktop()) settings = getDesktopLink();
 
   const onMobileLoopback = isMobileBrowser() && isLoopbackUrl(settings.url);
 
@@ -250,7 +250,7 @@ export async function runDesktopAction(
 
   try {
     let res = await postAction(settings.token);
-    if (res.status === 401 && owner && await reconnectDesktop(owner)) {
+    if (res.status === 401 && await reconnectDesktop()) {
       settings = getDesktopLink();
       res = await postAction(settings.token);
     }
