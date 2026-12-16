@@ -14,7 +14,7 @@ Gemini uses GEMINI_API_KEY and optionally GEMINI_MODEL. Cloud speech uses ELEVEN
 
 ## Using the assistant
 
-- Core defaults to push to talk. Choose a voice mode, then activate the microphone. In wake mode say “Hey Ultron, open Chrome” or say “Hey Ultron” and give the command within eight seconds. Conversation mode accepts every final phrase. Browser speech recognition may use an external speech service even in wake mode. It is not an offline wake-word engine.
+- Core starts in Always Listen for the signed-in owner. Allow microphone access when prompted. It accepts nearby speech without speaker identification. Tap the microphone to pause, or choose Push to talk to disable automatic listening on future launches. In wake mode say “Hey Ultron, open Chrome” or say “Hey Ultron” and give the command within eight seconds. Always Listen accepts every final phrase. Browser speech recognition may use an external speech service even in wake mode. It is not an offline wake-word engine.
 - Ctrl+Space toggles the microphone or interrupts speech. Escape stops playback and listening. Use “Web latest space news” for source-backed research. Ordinary chat uses Gemini. Desktop commands use the local parser. Separate up to five recognized steps with “then” or “phir”. Each multi-step action needs approval. Typing targets the active window after a three-second delay. Check focus before approving.
 - Calendar chat writes show a three-minute preview. Select the intended change or cancel. Updates and deletes use the event version. Matching covers the first 250 events over the next 30 days. The separate Google Hub scheduling form directly submits the details you enter.
 - Meeting mode captures speech through the browser. Obtain participant consent. The latest draft, last 15 summaries and last 15 morning briefs are stored locally. Review the transcript and summary. Use Discard transcript to remove the local draft.
@@ -28,7 +28,9 @@ Stop any older agent before starting this version. Run `npm run agent` or on Win
 
 The agent listens only on 127.0.0.1 port 47823 by default. Set ULTRON_AGENT_PORT in the agent process to override it. The default web origins are localhost and 127.0.0.1 on port 3000. Set ULTRON_ALLOWED_ORIGINS in the agent process to a comma-separated list of exact trusted origins for other sites. The standalone agent does not load Next.js environment files. Never expose the agent via a public tunnel.
 
-Choose Link Laptop. Paste the one-time code from the tray or desktop-agent/.agent-token. The code rotates every ten minutes and after pairing. Sessions are bound to the site and last up to 12 hours in the tab. Disconnect to revoke a session. Restart the agent to revoke all sessions. Mobile browser actions are limited to browser fallbacks.
+For automatic owner linking on this laptop, run `node desktop-agent/enable-owner-link.mjs` once and restart the agent. This pins the production public key. The signed-in owner can then reconnect through a short-lived, single-use challenge. Allow local network access if prompted. Disconnect disables automatic linking until you select Reconnect automatically. Repeat setup if the owner or AUTH_SECRET changes.
+
+For manual linking, choose Link Laptop. Paste the one-time code from the tray or desktop-agent/.agent-token. The code rotates every ten minutes and after pairing. Sessions are bound to the site and last up to 12 hours in the tab. Disconnect to revoke a session. Restart the agent to revoke all sessions. Mobile browser actions are limited to browser fallbacks.
 
 ## Verification
 

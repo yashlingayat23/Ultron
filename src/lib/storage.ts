@@ -11,6 +11,7 @@ let profile = "";
 export function selectProfile(id: string) {
   profile = id ? "ultron_" + id + "_" : "";
 }
+export function isOwnerProfile() { return !!profile && profile !== "ultron_guest_"; }
 export function profileKey(key: string) { return profile + key; }
 
 const KEYS = {
@@ -190,16 +191,17 @@ export function saveWatchlist(stocks: WatchlistStock[]): void {
 
 export function getVoicePrefs(): VoicePrefs {
   const stored = safeRead<Partial<VoicePrefs>>(KEYS.voicePrefs, DEFAULT_VOICE_PREFS);
+  const handsFree = isOwnerProfile() && stored.voiceVersion !== 3;
   return {
     ...DEFAULT_VOICE_PREFS,
     ...stored,
-    alwaysListen: stored.voiceVersion === 2 && !!stored.alwaysListen,
-    wakeWordEnabled: stored.voiceVersion !== 2 || stored.wakeWordEnabled !== false,
+    alwaysListen: handsFree || !!stored.alwaysListen,
+    wakeWordEnabled: handsFree ? false : stored.wakeWordEnabled !== false,
   };
 }
 
 export function saveVoicePrefs(prefs: VoicePrefs): void {
-  safeWrite(KEYS.voicePrefs, {...prefs, voiceVersion:2});
+  safeWrite(KEYS.voicePrefs, {...prefs, voiceVersion:3});
 }
 
 export function restoreMemories(value: unknown): MemoryItem[] {

@@ -1,5 +1,6 @@
 "use client";
 
+import { isOwnerProfile } from "@/lib/storage";
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -14,7 +15,7 @@ import {
   pairDesktopAgent,
   disconnectDesktop,
   getDesktopLink,
-  pingDesktopAgent,
+  reconnectDesktop,
   runDesktopAction,
 } from "@/lib/desktop";
 
@@ -46,17 +47,9 @@ export function DesktopLinkModal({
       setUrl(saved.url);
       setToken("");
       setStatus((s) => ({ ...s, checking: true }));
-      void pingDesktopAgent(saved).then((res) => {
-        setStatus({
-          checking: false,
-          online: res.online,
-          paired: res.paired,
-          note:
-            res.online && res.paired
-              ? "Connected to your local ULTRON Desktop Agent!"
-              : undefined,
-        });
-        onStatusChange?.(res.online, res.paired);
+      void reconnectDesktop(isOwnerProfile()).then(paired => {
+        setStatus({checking:false,online:paired,paired});
+        onStatusChange?.(paired, paired);
       });
     });
     return () => cancelAnimationFrame(id);
@@ -141,14 +134,22 @@ export function DesktopLinkModal({
           </code>
           <p className="text-[11px] text-[#b2aeb8]">
             Starts the agent silently on <code className="text-[#f2f1f4]">127.0.0.1:47823</code>{" "}
-            at Windows sign-in. Copy the single-use code from desktop-agent/.agent-token. It changes every ten minutes.
+            at Windows sign-in. Trusted laptops reconnect automatically. For manual setup use the current code from desktop-agent/.agent-token.
           </p>
         </div>
 
+        {!status.paired && isOwnerProfile() && (
+          <button type="button" disabled={status.checking} className="rounded-xl border border-white/20 p-3 text-sm"
+            onClick={async () => {
+              const paired = await reconnectDesktop(true,true);
+              setStatus({checking:false,online:paired,paired,note:paired ? "Automatic link enabled." : "Allow local network access and check the laptop agent."});
+              onStatusChange?.(paired,paired);
+            }}>Reconnect automatically</button>
+        )}
         <form onSubmit={handleSaveAndTest} className="space-y-3">
           <div>
             <label className="block font-mono text-[10px] uppercase tracking-wider text-[#b2aeb8] mb-1">
-              2. Pairing Token
+              Manual pairing code
             </label>
             <input
               aria-label="Pairing code" type="password"

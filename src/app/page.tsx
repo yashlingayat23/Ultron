@@ -23,8 +23,7 @@ import {
 import { DesktopLinkModal } from "@/components/DesktopLinkModal";
 import { UltronCore } from "@/components/UltronCore";
 import {
-  pingDesktopAgent,
-  getDesktopLink,
+  reconnectDesktop,
   describeDesktopAction,
   parseDesktopSteps,
   runDesktopAction,
@@ -35,6 +34,7 @@ import {
   clearChatHistory,
   getChatHistory, archive, saveDraft, readDraft, historyFor,
   getMemories,
+  isOwnerProfile,
   getRelevantMemories,
   getVoicePrefs,
   saveChatHistory,
@@ -85,19 +85,21 @@ export default function HomePage() {
       setMemoryCount(getMemories().length);
     });
 
-    const syncDesktopLink = () => {
-      if (!getDesktopLink().token) return;
-      void pingDesktopAgent().then((res) =>
-        setDesktopPaired(res.online && res.paired)
-      );
+    let active = true;
+    const syncDesktopLink = async () => {
+      const paired = await reconnectDesktop(isOwnerProfile());
+      if (active) setDesktopPaired(paired);
     };
-    syncDesktopLink();
-
-    window.localStorage.removeItem("ultron_desktop_link_v1");
+    void syncDesktopLink();
+    const timer = setInterval(syncDesktopLink, 15000);
     window.addEventListener("focus", syncDesktopLink);
+    window.addEventListener("online", syncDesktopLink);
     return () => {
+      active = false;
+      clearInterval(timer);
       cancelAnimationFrame(id);
       window.removeEventListener("focus", syncDesktopLink);
+      window.removeEventListener("online", syncDesktopLink);
     };
   }, []);
 
@@ -161,7 +163,7 @@ export default function HomePage() {
             const approved = !sensitive || window.confirm(detail);
             if (approved && step.type === "type_text") await new Promise(resolve => setTimeout(resolve,3000));
             if (controller.signal.aborted) return;
-            const outcome = approved ? await runDesktopAction(step) : {ok:false,message:"Cancelled."};
+            const outcome = approved ? await runDesktopAction(step, isOwnerProfile()) : {ok:false,message:"Cancelled."};
             if (controller.signal.aborted) return;
             results.push(outcome);
             if (!outcome.ok) break;
@@ -379,7 +381,7 @@ export default function HomePage() {
       voice.stopSpeaking();
       return;
     }
-    if (voice.isListening) {
+    if (voice.isListening || voice.micArmed) {
       voice.stopListening();
     } else {
       voice.startListening();
@@ -416,7 +418,7 @@ export default function HomePage() {
               }}>
               <option value="manual">Push to talk</option>
               <option value="wake">Hey Ultron</option>
-              <option value="continuous">Conversation</option>
+              <option value="continuous">Always listen</option>
             </select>
           </label>
           <button
@@ -500,7 +502,7 @@ export default function HomePage() {
             <UltronCore
               state={coreState}
               audioLevel={voice.audioLevel}
-              listeningMode={!prefs.alwaysListen ? "Push to talk" : prefs.wakeWordEnabled ? "Say Hey Ultron, then your command" : "Conversation mode"}
+              listeningMode={!prefs.alwaysListen ? "Push to talk" : prefs.wakeWordEnabled ? "Say Hey Ultron, then your command" : "Listening continuously · Tap to pause"}
               onClick={handleMicPress}
             />
 
@@ -544,7 +546,7 @@ export default function HomePage() {
                 ) : voice.isListening ? (
                   <>
                     <MicOff className="h-4 w-4" aria-hidden="true" />
-                    <span>Listening...</span>
+                    <span>Pause mic</span>
                   </>
                 ) : (
                   <>

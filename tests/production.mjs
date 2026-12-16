@@ -1,8 +1,11 @@
+import {randomBytes,verify} from "node:crypto";
+import {encryptJson} from "../src/lib/server/crypto.ts";
 import {spawn} from "node:child_process";
 import assert from "node:assert/strict";
 import {once} from "node:events";
 const port=40000+Math.floor(Math.random()*10000);
 const origin="http://127.0.0.1:"+port;
+process.env.AUTH_SECRET = randomBytes(32).toString("hex");
 const server=spawn(process.execPath,["node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",String(port)],{
   env:{...process.env,NEXT_PUBLIC_APP_URL:origin,ULTRON_OWNER_EMAIL:"test@example.org",GOOGLE_CLIENT_ID:"test",GOOGLE_CLIENT_SECRET:"test",GEMINI_API_KEY:"",ELEVENLABS_API_KEY:""},
   windowsHide:true,stdio:["ignore","pipe","inherit"]
@@ -16,13 +19,23 @@ try {
   assert.ok(ready,"Preview did not start");
   const status = await (await fetch(origin+"/api/auth/status")).json();
   assert.equal(status.ownerConfigured,true);
+  const site = new URL(status.redirectUri).origin;
+  const challenge = randomBytes(32).toString("base64url");
+  const cookie = encryptJson({subject:"test-owner",email:"test@example.org",accessToken:"dummy",
+    expiresAt:Date.now()+60000,scopes:[]});
+  const key = await (await fetch(origin+"/api/desktop/link")).json();
+  const link = await fetch(origin+"/api/desktop/link",{method:"POST",headers:{
+    origin: site, "X-Ultron-Challenge":challenge, cookie:"ultron_google_session="+cookie,
+  }});
+  assert.equal(link.status,200);
+  assert.ok(verify(null, Buffer.from(site+"|"+challenge),key.publicKey,Buffer.from((await link.json()).proof,"base64url")));
   const login = await fetch(origin+"/api/auth/google?mode=identity&returnTo=/",{redirect:"manual"});
   const google = new URL(login.headers.get("location"));
   assert.equal(google.origin,"https://accounts.google.com");
   assert.equal(google.searchParams.get("scope"),"openid email profile");
   assert.equal(google.searchParams.get("redirect_uri"),status.redirectUri);
   assert.ok(login.headers.get("set-cookie")?.includes("ultron_google_oauth_state"));
-  const site = new URL(status.redirectUri).origin;
+  assert.equal((await fetch(origin+"/api/desktop/link",{method:"POST"})).status,401);
   for(const path of ["/","/google","/memory","/brief","/tools"]) {
     assert.equal((await fetch(origin+path)).status,200,path);
   }

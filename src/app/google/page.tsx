@@ -1,5 +1,6 @@
 "use client";
 
+import { disconnectDesktop } from "@/lib/desktop";
 import { useCallback, useEffect, useState } from "react";
 import {
   Calendar,
@@ -156,6 +157,7 @@ export default function GoogleHubPage() {
   }, [loadCalendar, loadYouTube]);
 
   async function handleLogout() {
+    await disconnectDesktop(false).catch(() => undefined);
     await fetch("/api/auth/logout", { method: "POST" });
     setEvents([]);
     setChannel(null);

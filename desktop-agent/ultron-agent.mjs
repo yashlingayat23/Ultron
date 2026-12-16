@@ -29,6 +29,11 @@ const IS_MAC = process.platform === "darwin";
 
 // ---------- Pairing token ----------
 const TOKEN_FILE = path.join(__dirname, ".agent-token");
+const ownerOrigin = "https://ultron-vert-psi.vercel.app";
+const trustFile = path.join(__dirname, ".owner-public.pem");
+const ownerKey = fs.existsSync(trustFile) ? crypto.createPublicKey(fs.readFileSync(trustFile)) : null;
+const challenges = new Map();
+let autoBlocked = false;
 let paused = false;
 const sessions = new Map();
 let code;
@@ -36,12 +41,12 @@ function rotateCode() {
   code = crypto.randomBytes(24).toString("base64url");
   fs.writeFileSync(TOKEN_FILE, code, { mode: 0o600 });
 }
-rotateCode();
-setInterval(rotateCode, 600000).unref();
+
 
 // ---------- Allowed web origins ----------
 const ALLOWED_ORIGINS = new Set(
   [
+    ...(ownerKey ? [ownerOrigin] : []),
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     ...(process.env.ULTRON_ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()),
@@ -321,13 +326,32 @@ const server = http.createServer((req, res) => {
   }
 
   if (paused) return send(res, 403, {ok:false,error:"Desktop control is paused."}, origin);
-  if (req.method === "POST" && url.pathname === "/pair") {
+  if (req.method === "POST" && url.pathname === "/challenge" && origin === ownerOrigin && ownerKey && !autoBlocked) {
+    for (const [key, expiry] of challenges) if (expiry <= Date.now()) challenges.delete(key);
+    if (challenges.size >= 32) return send(res, 429, {ok:false}, origin);
+    const challenge = crypto.randomBytes(32).toString("base64url");
+    challenges.set(challenge, Date.now() + 30000);
+    return send(res, 200, {challenge}, origin);
+  }
+
+  if (req.method === "POST" && ["/pair","/connect"].includes(url.pathname)) {
     if (!origin || !isAllowedOrigin(origin)) {
       send(res, 403, { ok: false, error: "Origin not allowed to auto-pair." }, origin);
       return;
     }
-    if (req.headers["x-ultron-token"] !== code) return send(res, 401, {ok:false}, origin);
-    rotateCode();
+    if (url.pathname === "/connect") {
+      const [challenge,proof] = String(req.headers["x-ultron-token"] || "").split(".");
+      const expiry = challenges.get(challenge);
+      challenges.delete(challenge);
+      if (!ownerKey || origin !== ownerOrigin || autoBlocked || !expiry || expiry <= Date.now() ||
+          !proof || !crypto.verify(null, Buffer.from(origin + "|" + challenge), ownerKey, Buffer.from(proof,"base64url"))) {
+        return send(res, 401, {ok:false}, origin);
+      }
+    } else {
+      if (req.headers["x-ultron-token"] !== code) return send(res, 401, {ok:false}, origin);
+      rotateCode();
+      if (origin === ownerOrigin) autoBlocked = false;
+    }
     for (const [key, session] of sessions) if (session.until <= Date.now()) sessions.delete(key);
     const token = crypto.randomBytes(32).toString("base64url");
     sessions.set(token, {origin, until: Date.now() + 12 * 3600000});
@@ -387,6 +411,8 @@ function showTray() {
       if (line === "quit") process.exit(0);
       if (line === "revoke" || line === "pause") {
         sessions.clear();
+        challenges.clear();
+        autoBlocked = line === "revoke";
         rotateCode();
       }
       if (line === "pause") paused = true;
@@ -396,6 +422,8 @@ function showTray() {
 }
 
 server.listen(PORT, HOST, () => {
+  rotateCode();
+  setInterval(rotateCode, 600000).unref();
   if (IS_WIN && process.argv.includes("--tray")) showTray();
   console.log("");
   console.log("  ULTRON Desktop Agent is online");

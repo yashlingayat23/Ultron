@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseDesktopCommand,normalizeAgentUrl,parseDesktopSteps} from "../src/lib/desktop.ts";
 import {matches,validIntent,wakeCommand} from "../src/lib/validation.ts";
-import {addOrUpdateMemories,restoreMemories,getMemories,selectProfile,getVoicePrefs} from "../src/lib/storage.ts";
+import {addOrUpdateMemories,restoreMemories,getMemories,selectProfile,saveVoicePrefs,getVoicePrefs} from "../src/lib/storage.ts";
 import {createCalendarEvent,fetchTodaysCalendarEvents} from "../src/lib/server/google-apis.ts";
 import {encryptJson,decryptJson} from "../src/lib/server/crypto.ts";
 
@@ -64,4 +64,16 @@ test("Modified confirmation fails authentication",()=>{
 test("Only execute fully recognized plans",()=>{
   assert.equal(parseDesktopSteps("open Chrome then open Notepad").length,2);
   assert.equal(parseDesktopSteps("open Chrome then don't close Word").length,0);
+});
+
+test("Hands-free launches for owner only and honors later manual mode",()=>{
+  const map = new Map();
+  globalThis.window = {localStorage:{getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)}};
+  selectProfile("guest");
+  assert.equal(getVoicePrefs().alwaysListen,false);
+  selectProfile("owner");
+  assert.equal(getVoicePrefs().alwaysListen,true);
+  assert.equal(getVoicePrefs().wakeWordEnabled,false);
+  saveVoicePrefs({...getVoicePrefs(),alwaysListen:false});
+  assert.equal(getVoicePrefs().alwaysListen,false);
 });

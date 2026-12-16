@@ -364,6 +364,7 @@ export function useUltronVoice({
   // Stop listening (also disarms hands-free loop until tapped again)
   const stopListening = useCallback(() => {
     wakeUntil.current = 0;
+    micArmedRef.current = false;
     setMicArmed(false);
     try {
       activeRecRef.current?.stop();
@@ -490,7 +491,17 @@ export function useUltronVoice({
     }
   }, [alwaysListen, speechLang, stopMeter, stopSpeaking]);
 
-  // Hands-free Always-Listening continuous loop (no wake phrase required)
+  // Arm once at launch or after a mode change. Explicit pauses survive renders.
+  useEffect(() => {
+    if (!alwaysListen || !speechSupported) return;
+    const frame = requestAnimationFrame(() => {
+      setVoiceError(null);
+      setMicArmed(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [alwaysListen, wakeWordEnabled, speechSupported]);
+
+  // Hands-free loop
   useEffect(() => {
     const Ctor = getSpeechRecognitionCtor();
     if (
@@ -507,12 +518,13 @@ export function useUltronVoice({
         // ignore
       }
       continuousRecRef.current = null;
-      if (!isMeetingRecording && !isSpeaking && !activeRecRef.current) {
+      const frame = requestAnimationFrame(() => {
+        if (activeRecRef.current) return;
         isListeningRef.current = false;
         setIsListening(false);
-        stopMeter();
-      }
-      return;
+        if (!isSpeakingRef.current) stopMeter();
+      });
+      return () => cancelAnimationFrame(frame);
     }
 
     let failures = 0;
@@ -547,12 +559,15 @@ export function useUltronVoice({
       let committed = false;
 
       rec.onstart = () => {
+        if (cancelled) return;
+        setVoiceError(null);
         isListeningRef.current = true;
         setIsListening(true);
       };
 
       rec.onresult = (event) => {
-        if (cancelled || isSpeakingRef.current || isMeetingRef.current) return;
+        if (cancelled || !micArmedRef.current || isBusyRef.current || isSpeakingRef.current || isMeetingRef.current) return;
+        failures = 0;
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
@@ -591,6 +606,7 @@ export function useUltronVoice({
       };
 
       rec.onerror = (event) => {
+        if (cancelled) return;
         if (event.error === "language-not-supported" && activeLang !== "en-US") {
           activeLang = "en-US";
           return;
@@ -607,12 +623,12 @@ export function useUltronVoice({
           cancelled = true;
         } else if (event.error === "network") {
           failures++;
-          if (failures >= 4) { cancelled = true; setMicArmed(false); }
-          setVoiceError(cancelled ? "Speech service unavailable. Tap to retry." : "Speech service unavailable. Retrying…");
+          setVoiceError("Speech service unavailable. Retrying automatically…");
         }
       };
 
       rec.onend = () => {
+        if (cancelled) return;
         setInterimTranscript("");
         setAudioLevel(0);
 
@@ -624,7 +640,7 @@ export function useUltronVoice({
           !isSpeakingRef.current &&
           !isBusyRef.current
         ) {
-          restartTimer = setTimeout(startContinuous, failures ? 1000 * failures : isAndroidOrMobile ? 220 : 300);
+          restartTimer = setTimeout(startContinuous, failures ? Math.min(30000, 1500 * failures) : isAndroidOrMobile ? 220 : 300);
         } else {
           isListeningRef.current = false;
           setIsListening(false);

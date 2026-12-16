@@ -40,7 +40,43 @@ export interface DesktopActionResult {
   action: DesktopAction;
 }
 
-const SETTINGS_KEY = "ultron_desktop_link_v1";
+const SETTINGS_KEY = "ultron_desktop_link_v2";
+const DISABLED = "ultron_desktop_auto_disabled";
+let pendingLink: Promise<boolean> | undefined;
+let generation = 0;
+
+export function autoLinkDisabled() {
+  return window.localStorage.getItem(DISABLED) === "yes";
+}
+
+export async function reconnectDesktop(owner: boolean, explicit = false): Promise<boolean> {
+  if (isMobileBrowser()) return false;
+  if (explicit) window.localStorage.removeItem(DISABLED);
+  if (autoLinkDisabled()) return false;
+  if (pendingLink) return pendingLink;
+  const epoch = generation;
+  pendingLink = (async () => {
+    const settings = getDesktopLink();
+    if (!owner && !settings.token) return false;
+    const health = await pingDesktopAgent(settings);
+    if (health.paired) return true;
+    if (!health.online || !owner || window.location.origin !== "https://ultron-vert-psi.vercel.app") return false;
+    const post = async (url: string, headers: Record<string,string> = {}) => {
+      const response = await fetch(url, {method:"POST", headers, redirect:"error", signal:AbortSignal.timeout(6000)});
+      if (!response.ok) throw new Error("Desktop connection unavailable");
+      return response.json();
+    };
+    const {challenge} = await post(settings.url + "/challenge");
+    if (!/^[A-Za-z0-9_-]{43}$/.test(challenge)) return false;
+    const {proof} = await post("/api/desktop/link", {"X-Ultron-Challenge":challenge});
+    if (generation !== epoch || autoLinkDisabled()) return false;
+    const {token} = await post(settings.url + "/connect", {"X-Ultron-Token":challenge + "." + proof});
+    if (generation !== epoch || autoLinkDisabled() || typeof token !== "string" || !token) return false;
+    saveDesktopLink({url:settings.url,token});
+    return true;
+  })().catch(() => false).finally(() => {pendingLink = undefined;});
+  return pendingLink;
+}
 export const DEFAULT_AGENT_URL = "http://127.0.0.1:47823";
 
 export function normalizeAgentUrl(raw?: string): string {
@@ -113,10 +149,13 @@ export async function pairDesktopAgent(raw: string, code: string) {
   if (!res.ok) throw new Error("Check the current code and allowed site.");
   const data = await res.json();
   if (data.version !== "2.0.0" || typeof data.token !== "string" || !data.token) throw new Error("Restart the updated desktop agent before pairing.");
+  window.localStorage.removeItem(DISABLED);
   saveDesktopLink({url, token:data.token});
 }
 
-export async function disconnectDesktop() {
+export async function disconnectDesktop(disable = true) {
+  generation++;
+  if (disable) window.localStorage.setItem(DISABLED,"yes");
   const {url, token} = getDesktopLink();
   window.sessionStorage.removeItem(SETTINGS_KEY);
   window.localStorage.removeItem(SETTINGS_KEY);
@@ -164,9 +203,10 @@ function tryBrowserFallback(action: DesktopAction): DesktopActionResult | null {
 }
 
 export async function runDesktopAction(
-  action: DesktopAction
+  action: DesktopAction, owner = false
 ): Promise<DesktopActionResult> {
-  const settings = getDesktopLink();
+  let settings = getDesktopLink();
+  if (!settings.token && owner && await reconnectDesktop(owner)) settings = getDesktopLink();
 
   const onMobileLoopback = isMobileBrowser() && isLoopbackUrl(settings.url);
 
@@ -197,7 +237,11 @@ export async function runDesktopAction(
     });
 
   try {
-    const res = await postAction(settings.token);
+    let res = await postAction(settings.token);
+    if (res.status === 401 && owner && await reconnectDesktop(owner)) {
+      settings = getDesktopLink();
+      res = await postAction(settings.token);
+    }
     const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
     if (!res.ok || !data.ok) {
       return { ok: false, action, message: data.error || "Desktop agent refused the command." };
