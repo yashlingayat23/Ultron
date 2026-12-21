@@ -1,3 +1,4 @@
+import {validateBackup} from "@/lib/payload";
 import {protectedPost} from "@/lib/server/guard";
 import {getValidGoogleAccessToken} from "@/lib/server/google-oauth";
 import {encryptJson,decryptJson} from "@/lib/server/crypto";
@@ -22,8 +23,9 @@ export const POST = protectedPost(async request => {
     if (!data || data.owner !== auth.session.subject || !Array.isArray(data.items)) return fail();
     return Response.json({items:data.items});
   }
-  if (mode !== "save" || !Array.isArray(items) || items.length > 5000)
-    return Response.json({error:"Invalid backup."},{status:400});
+  if (mode !== "save") return Response.json({error:"Invalid mode."},{status:400});
+  try { validateBackup(items); }
+  catch { return Response.json({error:"Invalid backup."},{status:400}); }
   if (!id) {
     const created = await fetch(root,{method:"POST",headers:{...headers,"Content-Type":"application/json"},
       body:JSON.stringify({name:"ultron-memory-v1",parents:["appDataFolder"]})});

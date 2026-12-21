@@ -49,6 +49,7 @@ import type {
   VoicePrefs,
 } from "@/lib/types";
 import { useUltronVoice } from "@/lib/useUltronVoice";
+import { serializeChat } from "@/lib/payload";
 import { planOptions } from "@/lib/desktopPlan";
 import { attachBackgroundWake } from "@/lib/backgroundWake";
 
@@ -215,7 +216,7 @@ export default function HomePage() {
           signal:controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(web ? {web:true,prompt:text} : {
+          body: web ? JSON.stringify({web:true,prompt:text}) : serializeChat({
             message: text,
             history: nextHistory.slice(0,-1).filter(m=>!m.localOnly && !m.desktopAction).slice(-6).map((m) => ({
               role: m.role,
@@ -241,17 +242,19 @@ export default function HomePage() {
 
         const savedFacts: string[] = [];
         if (data.memoriesToSave && data.memoriesToSave.length > 0) {
-          addOrUpdateMemories(
-            data.memoriesToSave.map((m) => ({
-              category: m.category,
-              content: m.content,
-              source: "chat",
-            }))
-          );
-          for (const m of data.memoriesToSave) {
-            savedFacts.push(m.content);
+          try {
+            addOrUpdateMemories(
+              data.memoriesToSave.map((m) => ({
+                category: m.category,
+                content: m.content,
+                source: "chat",
+              }))
+            );
+            for (const m of data.memoriesToSave) savedFacts.push(m.content);
+            setMemoryCount(getMemories().length);
+          } catch (error) {
+            setRequestError(error instanceof Error ? error.message : "Memory could not be saved.");
           }
-          setMemoryCount(getMemories().length);
         }
 
         const replyText = data.answer || data.reply || "Please repeat that.";

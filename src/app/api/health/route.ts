@@ -6,6 +6,7 @@ export async function GET() {
     {
       ok: true,
       env: {
+        ULTRON_OWNER_EMAIL: Boolean(process.env.ULTRON_OWNER_EMAIL?.trim()),
         GEMINI_API_KEY: Boolean(process.env.GEMINI_API_KEY?.trim()),
         ELEVENLABS_API_KEY: Boolean(process.env.ELEVENLABS_API_KEY?.trim()),
         ELEVENLABS_VOICE_ID: Boolean(process.env.ELEVENLABS_VOICE_ID?.trim()),

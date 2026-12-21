@@ -43,6 +43,7 @@ desktop-agent/.agent-token
 next-env.d.ts
 
 /desktop-agent/.owner-public.pem
+/desktop-agent/.owner-link.json
 /desktop-agent/.venv/
 /desktop-agent/.models/
 /desktop-agent/__pycache__/

@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useState} from "react";
-import {getVoicePrefs,saveVoicePrefs,profileKey} from "@/lib/storage";
+import {getVoicePrefs,saveVoicePrefs,getReminders,saveReminders} from "@/lib/storage";
 import type {VoicePrefs} from "@/lib/types";
 
 type Mail = {id:string;subject:string;from:string;snippet:string};
@@ -36,14 +36,15 @@ export default function ToolsPage() {
     void fetch("/api/auth/status",{cache:"no-store"}).then(res=>res.json()).then(data=>setUsage(data.usage)).catch(()=>{});
     const id = requestAnimationFrame(() => {
       setPrefs(getVoicePrefs());
-      setTasks(JSON.parse(localStorage.getItem(profileKey("reminders")) || "[]"));
+      setTasks(getReminders());
     });
     return () => cancelAnimationFrame(id);
   },[]);
   function saveTasks(next:typeof tasks) {
-    localStorage.setItem(profileKey("reminders"),JSON.stringify(next));
+    if (!saveReminders(next)) return false;
     setTasks(next);
     window.dispatchEvent(new Event("ultron-reminders"));
+    return true;
   }
   async function request(path:string,body:object) {
     setBusy(true);
@@ -112,7 +113,7 @@ export default function ToolsPage() {
           <h2 className={heading}>Reminders</h2>
           <p className="text-xs text-zinc-400">Local reminders appear while Ultron is open. Overdue reminders appear when you return.</p>
           <form className="space-y-2" onSubmit={e=>{e.preventDefault(); if(task.trim() && due) {
-            saveTasks([...tasks,{title:task.trim(),at:Date.parse(due)}].sort((a,b)=>a.at-b.at));setTask("");setDue("");
+            if (saveTasks([...tasks,{title:task.trim(),at:Date.parse(due)}].sort((a,b)=>a.at-b.at))) {setTask("");setDue("");}
           }}}>
             <input required className={field} placeholder="Remind me to…" aria-label="Reminder" value={task} onChange={e=>setTask(e.target.value)}/>
             <input required className={field} type="datetime-local" aria-label="Reminder time" value={due} onChange={e=>setDue(e.target.value)}/>

@@ -1,6 +1,7 @@
 "use client";
 
-import { selectProfile, profileKey } from "@/lib/storage";
+import { createProfileCheck } from "@/lib/profile";
+import { getReminders } from "@/lib/storage";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -36,28 +37,10 @@ export function HudShell({ children }: { children: React.ReactNode }) {
   const [online,setOnline] = useState(false);
   const [warning,setWarning] = useState("");
   useEffect(() => {
-    let active = true;
-    const check = async () => {
-      try {
-        const response = await fetch("/api/auth/status",{cache:"no-store",signal:AbortSignal.timeout(5000)});
-        if (!response.ok) throw new Error();
-        const status = await response.json();
-        if (!active) return;
-        const next = status.connected && status.profile
-          ? status.profile
-          : process.env.NODE_ENV === "development" ? "" : "guest";
-        selectProfile(next, status.connected === true && status.isOwner === true);
-        setProfile(next);
-        setCanSignIn(status.signInEnabled === true);
-        setOnline(true);
-      } catch {
-        if (!active) return;
-        setOnline(false);
-        const fallback = process.env.NODE_ENV === "development" ? "" : "guest";
-        selectProfile(fallback);
-        setProfile(fallback);
-      }
-    };
+    const {check, cancel} = createProfileCheck((next, signIn) => {
+      setProfile(next);
+      setCanSignIn(signIn);
+    }, setOnline);
     const offline = () => setOnline(false);
     const warn = () => setWarning("Storage unavailable. Your changes may not be saved. Export your memories.");
     void check();
@@ -66,7 +49,7 @@ export function HudShell({ children }: { children: React.ReactNode }) {
     window.addEventListener("offline",offline);
     window.addEventListener("ultron-storage-error",warn);
     return () => {
-      active = false;
+      cancel();
       window.removeEventListener("online",check);
       window.removeEventListener("focus", check);
       window.removeEventListener("offline",offline);
@@ -77,7 +60,7 @@ export function HudShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     const check = () => {
-      const tasks: {at:number;title:string}[] = JSON.parse(localStorage.getItem(profileKey("reminders")) || "[]");
+      const tasks = getReminders();
       setReminder(tasks.filter(t=>t.at<=Date.now()).map(t=>t.title).join(" · "));
     };
     const timer = setInterval(check,10000);

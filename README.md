@@ -24,7 +24,7 @@ Gemini uses GEMINI_API_KEY and optionally GEMINI_MODEL. Cloud speech uses ELEVEN
 
 ## Desktop agent
 
-Stop any older agent before starting this version. Run `npm run agent` for the agent without a microphone, or on Windows run `npm run agent:tray` for the tray and wake listener. The tray also supports copying a pairing code, pausing, revoking access and exiting.
+Stop any older agent before starting this version. Run `npm run agent` for the agent without a microphone, or on Windows run `npm run agent:tray` for the tray and wake listener. The Windows `--tray` flag enables background wake by default. Use `--tray --no-wake` for a tray without listening. The tray also supports copying a pairing code, pausing, revoking access and exiting.
 
 ### Hey Ultron with the app closed
 
@@ -36,7 +36,7 @@ While a paired Core is open, it takes over according to its selected voice mode.
 
 The agent listens only on 127.0.0.1 port 47823 by default. Set ULTRON_AGENT_PORT in the agent process to override it. The default web origins are localhost and 127.0.0.1 on port 3000. Set ULTRON_ALLOWED_ORIGINS in the agent process to a comma-separated list of exact trusted origins for other sites. The standalone agent does not load Next.js environment files. Never expose the agent via a public tunnel.
 
-For automatic linking on this laptop, run `node desktop-agent/enable-owner-link.mjs` once and restart the agent. This pins the production public key. Any verified Google account signed in on this laptop can then use all supported desktop commands through a short-lived, single-use challenge. The agent only listens on this computer. Signing in on another computer does not grant remote control. Allow local network access if prompted. Disconnect disables automatic linking until you select Reconnect automatically. Repeat setup if the owner or AUTH_SECRET changes.
+For automatic linking on this laptop, run `node desktop-agent/enable-owner-link.mjs` once and restart the agent. This pins the production public key. For a different trusted site, pass its exact origin, for example `node desktop-agent/enable-owner-link.mjs http://localhost:3000`. The origin must match NEXT_PUBLIC_APP_URL. This replaces the automatic link for this laptop. Restart the agent to apply it. Any verified Google account signed in on this laptop can then use all supported desktop commands through a short-lived, single-use challenge. The agent only listens on this computer. Signing in on another computer does not grant remote control. Allow local network access if prompted. Disconnect disables automatic linking until you select Reconnect automatically. Repeat setup if the owner or AUTH_SECRET changes.
 
 For manual linking, choose Link Laptop. Paste the one-time code from the tray or desktop-agent/.agent-token. The code rotates every ten minutes and after pairing. Sessions are bound to the site and last up to 12 hours in the tab. Disconnect to revoke a session. Restart the agent to revoke all sessions. Mobile browser actions are limited to browser fallbacks.
 

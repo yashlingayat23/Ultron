@@ -29,8 +29,11 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
   const script = join(dir,"ultron-agent.mjs");
   const key = join(dir,".agent-token");
   const {privateKey,publicKey} = generateKeyPairSync("ed25519");
-  const pin = join(dir,".owner-public.pem");
-  await writeFile(pin,publicKey.export({type:"spki",format:"pem"}));
+  const site = "https://custom.example";
+  const trust = join(dir,"trust.mjs");
+  await copyFile("desktop-agent/trust.mjs",trust);
+  const pin = join(dir,".owner-link.json");
+  await writeFile(pin,JSON.stringify({origin:site,publicKey:publicKey.export({type:"spki",format:"pem"})}));
   await copyFile("desktop-agent/ultron-agent.mjs",script);
   const helper = join(dir,"windows.mjs");
   await copyFile("desktop-agent/windows.mjs",helper);
@@ -42,6 +45,7 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
   t.after(async()=>{
     if (child.exitCode===null && !child.killed) {const exit=once(child,"exit");child.kill();await exit;}
     await unlink(pin);
+    await unlink(trust);
     await unlink(key);
     await unlink(script);
     await unlink(helper);
@@ -68,7 +72,7 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
   assert.equal((await (await request("/health",token,"http://127.0.0.1:3000")).json()).paired,false);
   await request("/revoke",token);
   assert.equal((await (await request("/health",token)).json()).paired,false);
-  const site = "https://ultron-vert-psi.vercel.app";
+  assert.equal((await (await request("/health","",site)).json()).autoLink,true);
   const getChallenge = async () => (await (await request("/challenge","",site)).json()).challenge;
   const challenge = await getChallenge();
   const proof = sign(null,Buffer.from(site+"|"+challenge),privateKey).toString("base64url");

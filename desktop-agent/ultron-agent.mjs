@@ -31,11 +31,10 @@ const IS_MAC = process.platform === "darwin";
 
 // ---------- Pairing token ----------
 const TOKEN_FILE = path.join(__dirname, ".agent-token");
-const ownerOrigin = "https://ultron-vert-psi.vercel.app";
-const wake = IS_WIN && process.argv.includes("--wake") && process.argv.includes("--tray")
+import {readTrust} from "./trust.mjs";
+const {origin:ownerOrigin, key:ownerKey} = readTrust();
+const wake = IS_WIN && process.argv.includes("--tray") && !process.argv.includes("--no-wake")
   ? backgroundWake(id=>openInChrome(ownerOrigin + "/#wake=" + id)) : null;
-const trustFile = path.join(__dirname, ".owner-public.pem");
-const ownerKey = fs.existsSync(trustFile) ? crypto.createPublicKey(fs.readFileSync(trustFile)) : null;
 const challenges = new Map();
 let autoBlocked = false;
 let paused = false;
@@ -328,7 +327,7 @@ const server = http.createServer((req, res) => {
       res,
       200,
       { ok: true, agent: "ultron-desktop", version: VERSION, platform: process.platform, paired: authed,
-        backgroundWake: wake?.status(), windowsActions: IS_WIN && fs.existsSync(path.join(__dirname,".venv","Scripts","python.exe")) },
+        autoLink: !!ownerKey && origin === ownerOrigin, backgroundWake: wake?.status(), windowsActions: IS_WIN && fs.existsSync(path.join(__dirname,".venv","Scripts","python.exe")) },
       origin
     );
     return;

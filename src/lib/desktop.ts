@@ -69,7 +69,7 @@ export async function reconnectDesktop(explicit = false): Promise<boolean> {
     if (!isSignedInProfile() && !settings.token) return false;
     const health = await pingDesktopAgent(settings);
     if (health.paired) return true;
-    if (!health.online || !isSignedInProfile() || window.location.origin !== "https://ultron-vert-psi.vercel.app") return false;
+    if (!health.online || !isSignedInProfile() || !health.autoLink) return false;
     const post = async (url: string, headers: Record<string,string> = {}) => {
       const response = await fetch(url, {method:"POST", headers, redirect:"error", signal:AbortSignal.timeout(6000)});
       if (!response.ok) throw new Error("Desktop connection unavailable");
@@ -128,15 +128,15 @@ export function saveDesktopLink(settings: DesktopLinkSettings): void {
 
 export async function pingDesktopAgent(
   settings = getDesktopLink()
-): Promise<{ online: boolean; paired: boolean; platform?: string }> {
+): Promise<{ online: boolean; paired: boolean; autoLink?: boolean; platform?: string }> {
   try {
     const res = await fetch(`${settings.url}/health`, {
       headers: settings.token ? { "X-Ultron-Token": settings.token } : {},
       redirect:"error", signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return { online: false, paired: false };
-    const data = (await res.json()) as { paired?: boolean; platform?: string };
-    return { online: true, paired: Boolean(data.paired), platform: data.platform };
+    const data = (await res.json()) as { paired?: boolean; autoLink?: boolean; platform?: string };
+    return { online: true, paired: Boolean(data.paired), autoLink: data.autoLink !== false, platform: data.platform };
   } catch {
     return { online: false, paired: false };
   }

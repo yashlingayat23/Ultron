@@ -1,6 +1,7 @@
 import {randomBytes,verify} from "node:crypto";
 import {encryptJson} from "../src/lib/server/crypto.ts";
 import {spawn} from "node:child_process";
+import {serializeChat} from "../src/lib/payload.ts";
 import assert from "node:assert/strict";
 import {once} from "node:events";
 const port=40000+Math.floor(Math.random()*10000);
@@ -25,6 +26,15 @@ try {
   const challenge = randomBytes(32).toString("base64url");
   const cookie = encryptJson({subject:"test-owner",email:"test@example.org",accessToken:"dummy",
     expiresAt:Date.now()+60000,scopes:[]});
+  const ownerHeaders = {origin:site,cookie:"ultron_google_session="+cookie,"Content-Type":"application/json"};
+  const ownerStatus = await (await fetch(origin+"/api/auth/status",{headers:ownerHeaders})).json();
+  assert.equal(ownerStatus.isOwner,true);
+  const large = {message:"hello",history:[],relevantMemories:Array.from({length:7},(_,i)=>({
+    category:"identity",content:i+"x".repeat(9499)
+  }))};
+  const sendChat = body => fetch(origin+"/api/chat",{method:"POST",headers:ownerHeaders,body});
+  assert.equal((await sendChat(JSON.stringify(large))).status,413);
+  assert.equal((await sendChat(serializeChat(large))).status,200);
   const key = await (await fetch(origin+"/api/desktop/link")).json();
   const link = await fetch(origin+"/api/desktop/link",{method:"POST",headers:{
     origin: site, "X-Ultron-Challenge":challenge, cookie:"ultron_google_session="+cookie,

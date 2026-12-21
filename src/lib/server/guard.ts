@@ -1,3 +1,4 @@
+import { CHAT_BYTES, BACKUP_BYTES } from "../payload";
 import { isOwnerGoogleEmail, readGoogleSession } from "./google-oauth";
 import { usage } from "./usage";
 
@@ -19,7 +20,7 @@ export function protectedPost(handler: (request: Request) => Promise<Response>) 
     if (blocked) return Response.json({error:blocked.error}, {
       status:429, headers:{"Retry-After":String(blocked.retryAfter)},
     });
-    const max = url.pathname === "/api/research" ? 3000000 : url.pathname === "/api/google/memory" ? 2000000 : url.pathname.includes("/meeting/") ? 256000 : 64000;
+    const max = url.pathname === "/api/research" ? 3000000 : url.pathname === "/api/google/memory" ? BACKUP_BYTES : url.pathname.includes("/meeting/") ? 256000 : CHAT_BYTES;
     const reader = request.body?.getReader();
     if (!reader) return fail("Missing body.", 400);
     let size = 0;

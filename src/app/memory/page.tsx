@@ -89,11 +89,14 @@ export default function MemoryPage() {
   function handleAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!newContent.trim()) return;
-    const next = addOrUpdateMemories([
-      { category: newCategory, content: newContent.trim(), source: "manual" },
-    ]);
-    setMemories(next);
-    setNewContent("");
+    try {
+      const next = addOrUpdateMemories([
+        { category: newCategory, content: newContent.trim(), source: "manual" },
+      ]);
+      setMemories(next);
+      setNewContent("");
+      setNotice("");
+    } catch (error) { setNotice(String(error)); }
   }
 
   function startEdit(item: MemoryItem) {
@@ -104,20 +107,25 @@ export default function MemoryPage() {
 
   function commitEdit(id: string) {
     if (!editText.trim()) return;
-    const next = editMemory(id, {
-      content: editText.trim(),
-      category: editCategory,
-    });
-    setMemories(next);
-    setEditingId(null);
+    try {
+      const next = editMemory(id, {
+        content: editText.trim(),
+        category: editCategory,
+      });
+      setMemories(next);
+      setEditingId(null);
+      setNotice("");
+    } catch (error) { setNotice(String(error)); }
   }
 
   function handleDelete(id: string) {
-    if (window.confirm("Delete this memory?")) setMemories(removeMemory(id));
+    if (!window.confirm("Delete this memory?")) return;
+    try { setMemories(removeMemory(id)); }
+    catch (error) { setNotice(String(error)); }
   }
 
   function handleExport() {
-    const blob = new Blob([JSON.stringify(memories, null, 2)], {
+    const blob = new Blob([JSON.stringify(memories)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
@@ -163,10 +171,11 @@ export default function MemoryPage() {
                 const file = e.target.files?.[0];
                 if (!file) return;
                 try {
-                  if (file.size > 2000000) throw new Error();
+                  if (file.size > 4_000_000) throw new Error("File too large.");
                   const data = JSON.parse(await file.text());
                   if (window.confirm("Merge this backup into your memories?")) setMemories(restoreMemories(data));
-                } catch { window.alert("Choose a valid Ultron memory backup under 2 MB."); }
+                } catch (error) { setNotice(String(error)); }
+                finally { e.target.value = ""; }
               }}/>
             </label>
             {memories.length > 0 && (
@@ -174,8 +183,8 @@ export default function MemoryPage() {
                 type="button"
                 onClick={() => {
                   if (!window.confirm("Delete all local memories? Export a backup first.")) return;
-                  saveMemories([]);
-                  setMemories([]);
+                  try { saveMemories([]); setMemories([]); }
+                  catch (error) { setNotice(String(error)); }
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#ff3046]/40 bg-[#ff3046]/10 px-3 py-2 font-mono text-xs text-[#ff8a96] hover:bg-[#ff3046]/20"
               >

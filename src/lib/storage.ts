@@ -1,3 +1,4 @@
+import {validateBackup} from "./payload.ts";
 import type {
   ChatMessage,
   MemoryCategory,
@@ -50,12 +51,28 @@ function safeRead<T>(key: string, fallback: T): T {
   }
 }
 
-function safeWrite<T>(key: string, value: T): void {
-  if (typeof window === "undefined") return;
+type Reminder = {title:string; at:number};
+
+export function getReminders(): Reminder[] {
+  const raw = safeRead<unknown>("reminders", []);
+  return Array.isArray(raw) ? raw.filter(item =>
+    typeof item?.title === "string" && item.title.trim() &&
+    Number.isFinite(item.at) && Math.abs(item.at) <= 8.64e15
+  ) : [];
+}
+
+export function saveReminders(tasks: Reminder[]) {
+  return safeWrite("reminders", tasks);
+}
+
+function safeWrite<T>(key: string, value: T): boolean {
+  if (typeof window === "undefined") return false;
   try {
     window.localStorage.setItem(profileKey(key), JSON.stringify(value));
+    return true;
   } catch {
     window.dispatchEvent(new Event("ultron-storage-error"));
+    return false;
   }
 }
 
@@ -64,7 +81,8 @@ export function getMemories(): MemoryItem[] {
 }
 
 export function saveMemories(items: MemoryItem[]): void {
-  safeWrite(KEYS.memories, items);
+  validateBackup(items);
+  if (!safeWrite(KEYS.memories, items)) throw new Error("Unable to save memories on this device.");
   window.dispatchEvent(new Event("ultron-memory-change"));
 }
 
@@ -211,10 +229,7 @@ export function saveVoicePrefs(prefs: VoicePrefs): void {
 }
 
 export function restoreMemories(value: unknown): MemoryItem[] {
-  if (!Array.isArray(value) || value.length > 5000 || value.some(m =>
-    !m || typeof m.content !== "string" || !m.content.trim() || m.content.length > 10000 ||
-    !["identity","goal","preference","person","task","meeting","other"].includes(m.category) ||
-    !["manual","meeting","chat"].includes(m.source))) throw new Error("Invalid memory backup.");
+  validateBackup(value);
   return addOrUpdateMemories(value);
 }
 
