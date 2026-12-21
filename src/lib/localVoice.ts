@@ -1,8 +1,7 @@
 import { getDesktopLink, reconnectDesktop } from "./desktop";
-import { micLease } from "./micLease";
 import { wakeCommand } from "./validation";
 
-export function listenLocally(ready:()=>void, command:(text:string,started:number)=>void, fail:(message:string)=>void) {
+export function listenLocally(ready:()=>void, command:(text:string)=>void, fail:(message:string)=>void) {
   const controller = new AbortController();
   const {signal} = controller;
   let stream: MediaStream | undefined;
@@ -27,33 +26,30 @@ export function listenLocally(ready:()=>void, command:(text:string,started:numbe
     context = new AudioContext({sampleRate:16000});
     await context.audioWorklet.addModule("/ultron-voice.js");
     if (signal.aborted) return;
-    const lease=micLease();
-    if(!lease)throw new Error("Waiting for the microphone lease.");
     stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
-    if (signal.aborted || lease!==micLease()) { close(); return; }
+    if (signal.aborted) { close(); return; }
     processor = new AudioWorkletNode(context,"ultron-speech");
     processor.port.onmessage = async ({data}: MessageEvent<Int16Array>) => {
-      if (waiting || signal.aborted || lease!==micLease()) return;
-      const started=Date.now()-Math.ceil(data.length/16);
+      if (waiting || signal.aborted) return;
       waiting = true;
       try {
         const {url,token} = getDesktopLink();
         if (!token) throw new Error("Laptop disconnected.");
         const response = await fetch(url+"/transcribe",{
           method:"POST",body:new Int16Array(data),redirect:"error",
-          headers:{"Content-Type":"application/octet-stream","X-Ultron-Token":token,"X-Ultron-Mic":lease},
+          headers:{"Content-Type":"application/octet-stream","X-Ultron-Token":token},
           signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Restart the updated laptop agent and reconnect.");
-        if (!result.text || signal.aborted || lease!==micLease()) return;
+        if (!result.text || signal.aborted) return;
         const text = result.text.trim().replace(/[.!?]+$/,"");
         const match = wakeCommand(text);
         const phrase = match ?? (Date.now()<wakeUntil ? text : null);
         if (phrase === null) return;
         if (!phrase) { wakeUntil = Date.now()+8000; return; }
         wakeUntil = 0;
-        command(phrase,started);
+        command(phrase);
       } catch (error) { report(error); }
       finally { waiting = false; }
     };

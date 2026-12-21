@@ -1,4 +1,3 @@
-import {directOpenApp} from "../src/lib/desktopCommands.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parseDesktopCommand,normalizeAgentUrl,parseDesktopSteps,runDesktopAction,getDesktopLink} from "../src/lib/desktop.ts";
@@ -81,7 +80,7 @@ test("Hands-free launches for owner only and honors later manual mode",()=>{
   assert.equal(getVoicePrefs().alwaysListen,false);
 });
 
-test("Only the owner can request a desktop link",async t=>{
+test("A signed-in member can link locally and open Chrome without sharing the token",async t=>{
   const storage = new Map();
   const previous = globalThis.window;
   t.after(()=>{globalThis.window=previous;selectProfile("");});
@@ -98,9 +97,8 @@ test("Only the owner can request a desktop link",async t=>{
     if(path==="/health") return Response.json({paired:false});
     if(path==="/challenge") return Response.json({challenge:"a".repeat(43)});
     if(path==="/api/desktop/link") return Response.json({proof:"proof"});
-    if(path==="/task")return Response.json({id:"test"});
-    if(path==="/connect") return Response.json({version:"3.0.0",token:"owner-token"});
-    assert.equal(options.headers["X-Ultron-Token"],"owner-token");
+    if(path==="/connect") return Response.json({token:"member-token"});
+    assert.equal(options.headers["X-Ultron-Token"],"member-token");
     assert.deepEqual(JSON.parse(options.body),{type:"open_app",app:"chrome"});
     return Response.json({ok:true});
   });
@@ -109,22 +107,8 @@ test("Only the owner can request a desktop link",async t=>{
   assert.equal((await runDesktopAction(command)).ok,false);
   assert.equal(calls.length,0);
   selectProfile("member");
-  assert.equal((await runDesktopAction(command)).ok,false);
-  assert.equal(calls.length,0);
-  selectProfile("owner",true);
   assert.equal((await runDesktopAction(command)).ok,true);
-  assert.deepEqual(calls,["/health","/challenge","/api/desktop/link","/connect","/task","/action"]);
+  assert.deepEqual(calls,["/health","/challenge","/api/desktop/link","/connect","/action"]);
   selectProfile("another");
   assert.equal(getDesktopLink().token,"");
-});
-
-test("Direct owner launches bind the exact original command to one ordinary app",()=>{
-  assert.equal(directOpenApp("Ultron, open Chrome."),"chrome");
-  assert.equal(directOpenApp("Notepad kholo"),"notepad");
-  assert.equal(directOpenApp("Open WhatsApp"),"whatsapp");
-  assert.equal(directOpenApp("Whats app kholo"),"whatsapp");
-  assert.equal(directOpenApp("Open WhatsApp and send hi"),undefined);
-  for(const text of ["Don't open Chrome","open this","open Chrome then open Notepad","open cmd",
-    "open Chrome with https://example.org","plan a desktop task: open Chrome","open notepad and delete files"])
-    assert.equal(directOpenApp(text),undefined);
 });

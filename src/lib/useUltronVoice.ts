@@ -2,7 +2,6 @@
 
 import { getVoicePrefs } from "./storage";
 import { wakeCommand } from "./validation";
-import { captureMic, micReady, micLease, subscribeMic } from "./micLease";
 import { listenLocally } from "./localVoice";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
@@ -62,7 +61,7 @@ export interface UseUltronVoiceOptions {
   localWake?: boolean;
   wakeWordEnabled?: boolean;
   isBusy?: boolean;
-  onCommand: (transcript: string, started?:number) => void;
+  onCommand: (transcript: string) => void;
 }
 
 export function useUltronVoice({
@@ -73,8 +72,6 @@ export function useUltronVoice({
   isBusy = false,
   onCommand,
 }: UseUltronVoiceOptions) {
-  const ready=useSyncExternalStore(subscribeMic,micReady,()=>false);
-  const lease=useSyncExternalStore(subscribeMic,micLease,()=>"");
   const speechSupported = useSyncExternalStore(
     emptySubscribe,
     () => localWake ? !!navigator.mediaDevices && !!window.AudioWorkletNode : Boolean(getSpeechRecognitionCtor()),
@@ -391,7 +388,6 @@ export function useUltronVoice({
 
   // Start listening: in Always-Listen mode arms the continuous loop; otherwise captures one command
   const startListening = useCallback(() => {
-    if (!micReady()) {setVoiceError("Microphone in use or waiting for the desktop agent.");return;}
     if (typeof window !== "undefined" && !window.isSecureContext) {
       setVoiceError("Microphone requires HTTPS (or localhost). Open the Vercel HTTPS URL.");
       return;
@@ -433,8 +429,6 @@ export function useUltronVoice({
     submittedForTurnRef.current = false;
     setInterimTranscript("");
 
-    const validMic=captureMic();
-    const started=Date.now();
     let finalBuffer = "";
 
 
@@ -480,7 +474,6 @@ export function useUltronVoice({
     };
 
     rec.onend = () => {
-      if(activeRecRef.current!==rec || !validMic())return;
       stopMeter();
       isListeningRef.current = false;
       setIsListening(false);
@@ -490,7 +483,7 @@ export function useUltronVoice({
       setInterimTranscript("");
       if (submitted && !submittedForTurnRef.current && !isMeetingRef.current) {
         submittedForTurnRef.current = true;
-        onCommandRef.current(submitted,started);
+        onCommandRef.current(submitted);
       }
     };
 
@@ -516,26 +509,15 @@ export function useUltronVoice({
     return () => cancelAnimationFrame(frame);
   }, [alwaysListen, localWake, wakeWordEnabled, speechSupported]);
 
-  useEffect(()=>subscribeMic(()=>{
-    isMeetingRef.current=false;
-    for(const rec of [continuousRecRef.current,activeRecRef.current,meetingRecRef.current]){
-      try{rec?.abort();}catch{}
-    }
-    setIsListening(false);
-    setIsMeetingRecording(false);
-  }),[]);
-
   // Hands-free loop
   useEffect(() => {
-    const validMic=captureMic();
-    if (!ready || !micReady() || (localWake && !lease))return;
     if (localWake && alwaysListen && micArmed && !isMeetingRecording && !isSpeaking && !isBusy) {
       return listenLocally(() => {
         setVoiceError(null);
         setIsListening(true);
-      }, (text,started) => {
-        if (validMic() && micArmedRef.current && !isBusyRef.current && !isSpeakingRef.current && !isMeetingRef.current)
-          onCommandRef.current(text,started);
+      }, text => {
+        if (micArmedRef.current && !isBusyRef.current && !isSpeakingRef.current && !isMeetingRef.current)
+          onCommandRef.current(text);
       }, message => {
         setVoiceError(message);
         setMicArmed(false);
@@ -576,7 +558,7 @@ export function useUltronVoice({
 
     const startContinuous = () => {
       if (
-        cancelled || !micReady() ||
+        cancelled ||
         !alwaysListenRef.current ||
         !micArmedRef.current ||
         isMeetingRef.current ||
@@ -595,7 +577,6 @@ export function useUltronVoice({
       continuousRecRef.current = rec;
 
 
-      const started=Date.now();
       let committed = false;
 
       rec.onstart = () => {
@@ -606,7 +587,7 @@ export function useUltronVoice({
       };
 
       rec.onresult = (event) => {
-        if (!validMic() || cancelled || !micArmedRef.current || isBusyRef.current || isSpeakingRef.current || isMeetingRef.current) return;
+        if (cancelled || !micArmedRef.current || isBusyRef.current || isSpeakingRef.current || isMeetingRef.current) return;
         failures = 0;
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -630,7 +611,7 @@ export function useUltronVoice({
               } catch {
                 // ignore
               }
-              if(validMic())onCommandRef.current(command,started);
+              onCommandRef.current(command);
               return;
             }
           } else {
@@ -708,8 +689,6 @@ export function useUltronVoice({
       continuousRecRef.current = null;
     };
   }, [
-    ready,
-    lease,
     alwaysListen,
     localWake,
     wakeWordEnabled,
@@ -723,7 +702,6 @@ export function useUltronVoice({
 
   // Meeting Mode: continuous speaker-call capture
   const startMeetingMode = useCallback(() => {
-    if(!micReady()){setVoiceError("Microphone lease unavailable.");return;}
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setVoiceError("Web Speech API is required for Meeting Mode.");
@@ -746,9 +724,8 @@ export function useUltronVoice({
     isMeetingRef.current = true;
     setIsMeetingRecording(true);
 
-    const currentLease=captureMic();
     const launchMeetingRec = () => {
-      if (!isMeetingRef.current || !currentLease()) return;
+      if (!isMeetingRef.current) return;
       const rec = new Ctor();
       rec.lang = speechLang;
       rec.continuous = true;
@@ -756,7 +733,6 @@ export function useUltronVoice({
       meetingRecRef.current = rec;
 
       rec.onresult = (event) => {
-        if(!currentLease() || meetingRecRef.current!==rec)return;
         let finals = "";
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -780,7 +756,6 @@ export function useUltronVoice({
       };
 
       rec.onerror = (event) => {
-        if(!currentLease() || meetingRecRef.current!==rec)return;
         if (!["no-speech","aborted"].includes(event.error)) {
           setVoiceError("Meeting microphone error — " + event.error);
           isMeetingRef.current = false;

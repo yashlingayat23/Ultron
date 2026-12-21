@@ -22,10 +22,7 @@ import {
 } from "lucide-react";
 import { DesktopLinkModal } from "@/components/DesktopLinkModal";
 import { UltronCore } from "@/components/UltronCore";
-import {directOpenApp} from "@/lib/desktopCommands";
 import {
-  beginDesktopTurn,
-  pingDesktopAgent,
   reconnectDesktop,
   describeDesktopAction,
   parseDesktopSteps,
@@ -53,8 +50,7 @@ import type {
 } from "@/lib/types";
 import { useUltronVoice } from "@/lib/useUltronVoice";
 import { planOptions } from "@/lib/desktopPlan";
-import { updateLease } from "@/lib/micLease";
-import { attachBackgroundWake,reserveBrowserMic } from "@/lib/backgroundWake";
+import { attachBackgroundWake } from "@/lib/backgroundWake";
 
 export default function HomePage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -67,7 +63,6 @@ export default function HomePage() {
 
   // Desktop automation link status
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
-  const turn = useRef<AbortController | null>(null);
   const [desktopPaired, setDesktopPaired] = useState(false);
 
   // Meeting Mode UI state
@@ -95,40 +90,16 @@ export default function HomePage() {
     });
 
     let active = true;
-    let sync=0;
-    let releaseBrowser:(()=>void)|undefined;
     const syncDesktopLink = async () => {
-      const request=++sync;
       const paired = await reconnectDesktop();
-      if (active && request===sync){
-        if(!paired){
-          const {nativeMic}=await pingDesktopAgent();
-          if(!active || request!==sync)return;
-          if(!releaseBrowser){
-            updateLease(!!nativeMic);
-            if(nativeMic)releaseBrowser=reserveBrowserMic(()=>{
-              releaseBrowser=undefined;
-              if(active)updateLease(true);
-            });
-          }
-        }else{
-          releaseBrowser?.();
-          releaseBrowser=undefined;
-        }
-        setDesktopPaired(paired);
-      }
+      if (active) setDesktopPaired(paired);
     };
-    const revoked=()=>{releaseBrowser?.();releaseBrowser=undefined;sync++;updateLease(true);setDesktopPaired(false);turn.current?.abort();void syncDesktopLink();};
-    window.addEventListener("ultron-revoked",revoked);
     void syncDesktopLink();
     const timer = setInterval(syncDesktopLink, 15000);
     window.addEventListener("focus", syncDesktopLink);
     window.addEventListener("online", syncDesktopLink);
     return () => {
       active = false;
-      releaseBrowser?.();
-      updateLease(false);
-      window.removeEventListener("ultron-revoked",revoked);
       clearInterval(timer);
       cancelAnimationFrame(id);
       window.removeEventListener("focus", syncDesktopLink);
@@ -157,12 +128,13 @@ export default function HomePage() {
   >(null);
 
   const busy = useRef(false);
+  const turn = useRef<AbortController | null>(null);
   const stopAudio = useRef<() => void>(() => {});
   const onLink = useCallback((online:boolean,paired:boolean) => setDesktopPaired(online && paired), []);
   useEffect(() => () => turn.current?.abort(), []);
 
   const sendToUltron = useCallback(
-    async (rawText: string, started=Date.now()) => {
+    async (rawText: string) => {
       const text = rawText.trim();
       if (!text || busy.current) return;
       busy.current = true;
@@ -189,18 +161,6 @@ export default function HomePage() {
       setInput("");
 
       try {
-        if (steps.some(step=>step.type==="type_text"))
-          throw new Error("Typing into other apps is unavailable. Use Live in Act mode and say Session draft followed by your text.");
-        const control=steps.length===1 && ["shortcut","click","scroll"].includes(steps[0].type);
-        if (!control && steps.some(step=>["click","scroll","shortcut"].includes(step.type)))
-          throw new Error("Submit a single control command at a time.");
-        if (steps.some(step=>step.type==="shortcut" && !["page up","page down"].includes(step.key||"")))
-          throw new Error("Only Page Up and Page Down are supported in a focused local document.");
-        if (steps.some(step=>step.type==="click") && (!control || !/\b(enable|disable|turn on|turn off) /i.test(text)))
-          throw new Error("Use enable or disable with one exact local checkbox name. General clicks are unavailable.");
-        const direct = !goal && steps.length === 1 && steps[0].type === "open_app" &&
-          directOpenApp(text) === steps[0].app;
-        if (goal || steps.length) await beginDesktopTurn(controller.signal,started,control || direct ? text : "");
         if (goal) {
           const response = await fetch("/api/desktop/plan", {
             method:"POST",headers:{"Content-Type":"application/json"},
@@ -220,11 +180,13 @@ export default function HomePage() {
             (i+1)+". "+describeDesktopAction(step)).join("\n"))) throw new Error("Plan cancelled.");
           const results = [];
           for (const step of steps) {
-            const sensitive = ["close_app","lock_screen","media","open_url","new_tab"].includes(step.type);
-            const detail = describeDesktopAction(step) + " " + (step.type === "new_tab" ? step.url || "" : "");
+            const sensitive = ["close_app","type_text","lock_screen","media","open_url","new_tab"].includes(step.type);
+            const detail = step.type === "type_text" ? "Type into the focused window in 3 seconds?\n" + step.text :
+              describeDesktopAction(step) + " " + (step.type === "new_tab" ? step.url || "" : "");
             const approved = !sensitive || window.confirm(detail);
+            if (approved && step.type === "type_text") await new Promise(resolve => setTimeout(resolve,3000));
             if (controller.signal.aborted) return;
-            setActionHint(step.type==="workday"?"Workday · Approve local interruption listening in Windows. Speak to stop.":["inspect","click","scroll","shortcut","copy_word"].includes(step.type)
+            setActionHint(["inspect","click","scroll","shortcut","copy_word"].includes(step.type)
               ? "Switch to the target window within 3 seconds, then check the Windows prompt."
               : describeDesktopAction(step) + " · Check Windows for a confirmation.");
             const outcome = approved ? await runDesktopAction(step,controller.signal) : {ok:false,message:"Cancelled."};
@@ -333,13 +295,13 @@ export default function HomePage() {
     onCommand: sendToUltron,
   });
 
-  const handleWake = useRef<(command:string,started:number)=>void>(()=>{});
+  const handleWake = useRef<(command:string)=>void>(()=>{});
   useEffect(() => {
-    handleWake.current = (command,started) => {
+    handleWake.current = command => {
       if (!command) {
         if (!voice.micArmed && !voice.isListening) voice.startListening();
       } else if (parseDesktopSteps(command).length) {
-        void sendToUltron(command,started);
+        void sendToUltron(command);
       } else {
         // Review before sending a background transcript to a cloud provider.
         setInput(command);
@@ -349,7 +311,7 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!desktopPaired || !isSignedInProfile()) return;
-    return attachBackgroundWake((command,started)=>handleWake.current(command,started));
+    return attachBackgroundWake(command=>handleWake.current(command));
   },[desktopPaired]);
 
   useEffect(() => {

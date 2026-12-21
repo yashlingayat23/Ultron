@@ -24,24 +24,6 @@ test("Background commands are one-use, expire, and clear on pause",t=>{
   assert.equal(handoff.take(pending),null);
 });
 
-test("Stop aborts pending Chrome preparation and invalidates the wake claim",async()=>{
-  let launched=0;
-  const handoff=createHandoff(async(id,signal)=>{
-    await Promise.resolve();
-    signal.throwIfAborted();
-    launched++;
-  });
-  const first=handoff.issue("stale");
-  handoff.clear();
-  await Promise.resolve();
-  assert.equal(handoff.take(first),null);
-  assert.equal(launched,0);
-  const fresh=handoff.issue("fresh");
-  await Promise.resolve();
-  assert.equal(launched,1);
-  assert.equal(handoff.take(fresh,true).command,"fresh");
-});
-
 test("Pairing is explicit, single use, origin bound and revocable", {timeout:12000}, async t => {
   const dir = await mkdtemp(join(tmpdir(),"ultron-test-"));
   const script = join(dir,"ultron-agent.mjs");
@@ -56,10 +38,7 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
   await copyFile("desktop-agent/background.mjs",background);
   const port = 51000+Math.floor(Math.random()*10000);
   const base = "http://127.0.0.1:"+port;
-  // Only the disposable agent sees this clock. No system time changes.
-  const fixtureClock="data:text/javascript,"+encodeURIComponent(
-    "const now=Date.now;process.on('message',ms=>{Date.now=()=>now()+ms;process.send('advanced')});");
-  const child = spawn(process.execPath,["--import",fixtureClock,script],{windowsHide:true,stdio:["ignore","pipe","pipe","ipc"],env:{SystemRoot:process.env.SystemRoot,ULTRON_AGENT_PORT:String(port),ULTRON_ALLOWED_ORIGINS:""}});
+  const child = spawn(process.execPath,[script],{windowsHide:true,env:{...process.env,ULTRON_AGENT_PORT:String(port),ULTRON_ALLOWED_ORIGINS:""}});
   t.after(async()=>{
     if (child.exitCode===null && !child.killed) {const exit=once(child,"exit");child.kill();await exit;}
     await unlink(pin);
@@ -67,119 +46,39 @@ test("Pairing is explicit, single use, origin bound and revocable", {timeout:120
     await unlink(script);
     await unlink(helper);
     await unlink(background);
-    await unlink(join(dir,".wake-status")).catch(()=>{});
     await rmdir(dir);
   });
   await once(child.stdout,"data");
-  const request = (path,token="",origin="http://localhost:3000",started=Date.now()) => fetch(base+path,{
-    method:path==="/health"?"GET":"POST",headers:{origin,"X-Ultron-Token":token,"X-Ultron-Started":String(started)},signal:AbortSignal.timeout(2000)});
+  const request = (path,token="",origin="http://localhost:3000") => fetch(base+path,{
+    method:path==="/health"?"GET":"POST",headers:{origin,"X-Ultron-Token":token},signal:AbortSignal.timeout(2000)});
   const code=await readFile(key,"utf8");
   assert.equal((await request("/pair")).status,401);
   assert.equal((await request("/transcribe")).status,401);
   assert.equal((await request("/core")).status,401);
   assert.equal((await request("/action")).status,401);
   assert.equal((await request("/pair",code,"https://example.org")).status,403);
+  const {token}=await (await request("/pair",code)).json();
+  assert.ok(token && token!==code);
+  assert.equal((await request("/transcribe",token)).status,400);
+  const action = body => fetch(base+"/action",{method:"POST",headers:{origin:"http://localhost:3000","X-Ultron-Token":token},body:JSON.stringify(body)});
+  assert.equal((await action({type:"shell"})).status,400);
+  assert.match((await (await action({type:"inspect"})).json()).error,/agent:setup/);
   assert.equal((await request("/pair",code)).status,401);
+  assert.equal((await (await request("/health",token)).json()).paired,true);
+  assert.equal((await (await request("/health",token,"http://127.0.0.1:3000")).json()).paired,false);
+  await request("/revoke",token);
+  assert.equal((await (await request("/health",token)).json()).paired,false);
   const site = "https://ultron-vert-psi.vercel.app";
   const getChallenge = async () => (await (await request("/challenge","",site)).json()).challenge;
-  const manual = await getChallenge();
-  const signed = sign(null,Buffer.from("owner-v3|"+site+"|"+manual),privateKey).toString("base64url");
-  const {token} = await (await request("/pair",manual+"."+signed+"."+code,site)).json();
-  assert.ok(token);
-  assert.equal((await request("/transcribe",token,site)).status,400);
-  const unleased=await fetch(base+"/transcribe",{method:"POST",headers:{origin:site,"X-Ultron-Token":token},body:new Uint8Array(2)});
-  assert.equal(unleased.status,409);
-  assert.equal((await request("/pair",manual+"."+signed+"."+code,site)).status,401);
-  assert.equal((await (await request("/health",token)).json()).paired,false);
-  await request("/revoke",token,site);
-  assert.equal((await (await request("/health",token,site)).json()).paired,false);
   const challenge = await getChallenge();
-  const proof = sign(null,Buffer.from("owner-v3|"+site+"|"+challenge),privateKey).toString("base64url");
+  const proof = sign(null,Buffer.from(site+"|"+challenge),privateKey).toString("base64url");
   const link = await request("/connect", challenge+"."+proof,site);
-  assert.equal(link.status,401);
-  const renewed=await getChallenge();
-  const signature=sign(null,Buffer.from("owner-v3|"+site+"|"+renewed),privateKey).toString("base64url");
-  const freshCode=await readFile(key,"utf8");
-  const paired=await (await request("/pair",renewed+"."+signature+"."+freshCode,site)).json();
-  assert.ok(paired.token);
-  await new Promise(resolve=>setTimeout(resolve,20));
-  const taskId=(await (await request("/task",paired.token,site)).json()).id;
-  const action = body=>fetch(base+"/action",{method:"POST",headers:{origin:site,"X-Ultron-Token":paired.token,"X-Ultron-Task":taskId},body:JSON.stringify(body)});
-  for(const invalid of [{type:"shell"},{type:"effect"},{type:"open_app",app:"chrome",extra:true},{type:"open_app",app:"invalid"}])
-    assert.equal((await action(invalid)).status,400);
-  assert.equal((await action({type:"workday"})).status,403);
+  assert.equal(link.status,200);
+  const paired = await link.json();
   assert.equal((await (await request("/health",paired.token,site)).json()).paired,true);
   assert.equal((await request("/connect",challenge+"."+proof,site)).status,401);
   assert.equal((await request("/connect",(await getChallenge())+"."+proof,site)).status,401);
   assert.equal((await request("/challenge","","https://ultron-other.vercel.app")).status,403);
-  if(process.platform==="win32"){
-    const browser=await request("/browser-mic","",site);
-    const standalone=browser.body.getReader();
-    assert.deepEqual(JSON.parse(new TextDecoder().decode((await standalone.read()).value)),{browser:true});
-    assert.equal((await request("/task","",site)).status,401);
-    assert.equal((await request("/transcribe","",site)).status,401);
-    await standalone.cancel();
-    await new Promise(resolve=>setTimeout(resolve,50));
-    const first=await request("/core",paired.token,site);
-    const reader=first.body.getReader();
-    const {value}=await reader.read();
-    const lease=JSON.parse(new TextDecoder().decode(value)).lease;
-    assert.equal(typeof lease,"string");
-    const renew=await getChallenge();
-    const renewal=sign(null,Buffer.from("owner-v3|"+site+"|"+renew),privateKey).toString("base64url");
-    const before=(await (await request("/health",paired.token,site)).json()).until;
-    assert.equal((await request("/renew",[renew,renewal,paired.token].join("."),site)).status,200);
-    assert.ok((await (await request("/health",paired.token,site)).json()).until>before);
-    assert.equal((await request("/renew",[renew,renewal,paired.token].join("."),site)).status,401);
-    assert.equal((await request("/core",paired.token,site)).status,409);
-    await reader.cancel();
-  }
-  const next=(await (await request("/task",paired.token,site)).json()).id;
-  const http=await import("node:http");
-  const stale=Date.now();
-  const slow=http.request(base+"/action",{method:"POST",headers:{origin:site,"X-Ultron-Token":paired.token,"X-Ultron-Task":next}});
-  slow.write("{");
-  const response=once(slow,"response");
-  await new Promise(resolve=>setTimeout(resolve,75));
-  assert.equal((await request("/stop",paired.token,site)).status,200);
-  const [interrupted]=await response;
-  assert.equal(interrupted.statusCode,409);
-  interrupted.resume();
-  slow.end("}");
-  const later=await fetch(base+"/action",{method:"POST",headers:{origin:site,"X-Ultron-Token":paired.token,"X-Ultron-Task":next},body:"{}"});
-  assert.equal(later.status,409);
-  assert.equal((await request("/task",paired.token,site,stale)).status,409);
-  await new Promise(resolve=>setTimeout(resolve,20));
-  assert.equal((await request("/task",paired.token,site)).status,200);
-  const another=await getChallenge();
-  const anotherProof=sign(null,Buffer.from("owner-v3|"+site+"|"+another),privateKey).toString("base64url");
-  const temporary=await (await request("/connect",another+"."+anotherProof,site)).json();
-  assert.ok(temporary.token);
-  const advance=async ms=>{
-    const receipt=once(child,"message");
-    child.send(ms);
-    await receipt;
-  };
-  await advance(121000);
-  assert.equal((await (await request("/health",temporary.token,site)).json()).paired,false);
-  const afterExpiry=await getChallenge();
-  const renewalProof=sign(null,Buffer.from("owner-v3|"+site+"|"+afterExpiry),privateKey).toString("base64url");
-  assert.equal((await request("/renew",[afterExpiry,renewalProof,temporary.token].join("."),site)).status,401);
-  const fresh=await getChallenge();
-  const freshProof=sign(null,Buffer.from("owner-v3|"+site+"|"+fresh),privateKey).toString("base64url");
-  const after=await (await request("/connect",fresh+"."+freshProof,site)).json();
-  assert.ok(after.token);
-  assert.equal((await request("/revoke",after.token,site)).status,200);
-  assert.equal((await request("/revoke",paired.token,site)).status,401);
-  const expired=await getChallenge();
-  const expiredProof=sign(null,Buffer.from("owner-v3|"+site+"|"+expired),privateKey).toString("base64url");
-  assert.equal((await request("/renew",[expired,expiredProof,paired.token].join("."),site)).status,401);
-  const revokeChallenge=await getChallenge();
-  const revokeProof=sign(null,Buffer.from("revoke-v3|"+site+"|"+revokeChallenge),privateKey).toString("base64url");
-  assert.equal((await request("/revoke",revokeChallenge+"."+revokeProof,site)).status,200);
-  assert.equal((await request("/revoke",revokeChallenge+"."+revokeProof,site)).status,401);
-  const wrong=await getChallenge();
-  const wrongProof=sign(null,Buffer.from("revoke-v3|"+site+"|"+wrong),privateKey).toString("base64url");
-  assert.equal((await request("/connect",wrong+"."+wrongProof,site)).status,401);
+  await request("/revoke",paired.token,site);
   assert.equal((await (await request("/health",paired.token,site)).json()).paired,false);
 });

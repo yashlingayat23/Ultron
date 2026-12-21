@@ -1,14 +1,13 @@
 import {randomBytes,verify} from "node:crypto";
 import {encryptJson} from "../src/lib/server/crypto.ts";
-import {createRequire} from "node:module";
 import {spawn} from "node:child_process";
 import assert from "node:assert/strict";
 import {once} from "node:events";
 const port=40000+Math.floor(Math.random()*10000);
 const origin="http://127.0.0.1:"+port;
 process.env.AUTH_SECRET = randomBytes(32).toString("hex");
-const server=spawn(process.execPath,["--import","./tests/google-fixture.mjs",createRequire(import.meta.url).resolve("next/dist/bin/next"),"start","--hostname","127.0.0.1","--port",String(port)],{
-  env:{SystemRoot:process.env.SystemRoot,PATH:process.env.PATH,TEMP:process.env.TEMP,TMP:process.env.TMP,AUTH_SECRET:process.env.AUTH_SECRET,NEXT_TELEMETRY_DISABLED:"1",NEXT_PUBLIC_APP_URL:origin,ULTRON_OWNER_EMAIL:"test@example.org",ULTRON_ALLOW_PUBLIC_SIGN_IN:"true",GOOGLE_CLIENT_ID:"test",GOOGLE_CLIENT_SECRET:"test",GEMINI_API_KEY:"test",ELEVENLABS_API_KEY:"test",ELEVENLABS_VOICE_ID:"test",ULTRON_MEMBER_DAILY_LIMIT:"3",ULTRON_MEMBER_MINUTE_LIMIT:"6"},
+const server=spawn(process.execPath,["--import","./tests/google-fixture.mjs","node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",String(port)],{
+  env:{...process.env,NEXT_PUBLIC_APP_URL:origin,ULTRON_OWNER_EMAIL:"test@example.org",ULTRON_ALLOW_PUBLIC_SIGN_IN:"true",GOOGLE_CLIENT_ID:"test",GOOGLE_CLIENT_SECRET:"test",GEMINI_API_KEY:"test",ELEVENLABS_API_KEY:"test",ELEVENLABS_VOICE_ID:"test",ULTRON_MEMBER_DAILY_LIMIT:"3",ULTRON_MEMBER_MINUTE_LIMIT:"6"},
   windowsHide:true,stdio:["ignore","pipe","inherit"]
 });
 try {
@@ -25,34 +24,22 @@ try {
   const site = new URL(status.redirectUri).origin;
   const challenge = randomBytes(32).toString("base64url");
   const cookie = encryptJson({subject:"test-owner",email:"test@example.org",accessToken:"dummy",
-    expiresAt:Date.now()+600000,scopes:[]});
+    expiresAt:Date.now()+60000,scopes:[]});
   const key = await (await fetch(origin+"/api/desktop/link")).json();
   const link = await fetch(origin+"/api/desktop/link",{method:"POST",headers:{
     origin: site, "X-Ultron-Challenge":challenge, cookie:"ultron_google_session="+cookie,
   }});
   assert.equal(link.status,200);
-  assert.ok(verify(null, Buffer.from("owner-v3|"+site+"|"+challenge),key.publicKey,Buffer.from((await link.json()).proof,"base64url")));
-  const revoke=await fetch(origin+"/api/desktop/link",{method:"POST",headers:{
-    origin:site,"X-Ultron-Challenge":challenge,"X-Ultron-Purpose":"revoke",cookie:"ultron_google_session="+cookie,
-  }});
-  assert.equal(revoke.status,200);
-  const proof=Buffer.from((await revoke.json()).proof,"base64url");
-  assert.ok(verify(null,Buffer.from("revoke-v3|"+site+"|"+challenge),key.publicKey,proof));
-  assert.ok(!verify(null,Buffer.from("owner-v3|"+site+"|"+challenge),key.publicKey,proof));
-  for(const invalid of [{accessToken:"revoked",expiresAt:Date.now()+600000},{accessToken:"expired",expiresAt:1,refreshToken:"bad"}]){
-    const expired=encryptJson({subject:"test-owner",email:"test@example.org",scopes:[],...invalid});
-    const response=await fetch(origin+"/api/desktop/link",{method:"POST",headers:{origin:site,
-      "X-Ultron-Challenge":challenge,cookie:"ultron_google_session="+expired}});
-    assert.equal(response.status,401);
-  }
-  const memberCookie = encryptJson({subject:"test-member",email:"member@example.org",accessToken:"dummy",expiresAt:Date.now()+600000,scopes:[]});
+  assert.ok(verify(null, Buffer.from(site+"|"+challenge),key.publicKey,Buffer.from((await link.json()).proof,"base64url")));
+  const memberCookie = encryptJson({subject:"test-member",email:"member@example.org",accessToken:"dummy",expiresAt:Date.now()+60000,scopes:[]});
   const memberStatus = await (await fetch(origin+"/api/auth/status",{headers:{cookie:"ultron_google_session="+memberCookie}})).json();
   assert.equal(memberStatus.profile,"test-member");
   assert.equal(memberStatus.connected,true);
   assert.equal(memberStatus.isOwner,false);
   const memberHeaders = {origin:site,"X-Ultron-Challenge":challenge,cookie:"ultron_google_session="+memberCookie};
   const memberLink = await fetch(origin+"/api/desktop/link",{method:"POST",headers:memberHeaders});
-  assert.equal(memberLink.status,401);
+  assert.equal(memberLink.status,200);
+  assert.ok(verify(null, Buffer.from(site+"|"+challenge),key.publicKey,Buffer.from((await memberLink.json()).proof,"base64url")));
   const foreign = await fetch(origin+"/api/desktop/link",{method:"POST",headers:{...memberHeaders,origin:"https://other.example"}});
   assert.equal(foreign.status,401);
   const login = await fetch(origin+"/api/auth/google?mode=identity&returnTo=/",{redirect:"manual"});

@@ -10,9 +10,7 @@
     "test:production": "node tests/production.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "agent:setup": "python -m venv desktop-agent/.venv && desktop-agent/.venv/Scripts/python.exe -m pip install -r desktop-agent/requirements.txt && desktop-agent/.venv/Scripts/python.exe desktop-agent/listen.py --install",
-    "agent:tray": "node desktop-agent/ultron-agent.mjs --tray",
-    "agent:live": "node desktop-agent/ultron-agent.mjs --tray --open-live",
-    "agent:tray:wake": "node desktop-agent/ultron-agent.mjs --tray --wake",
+    "agent:tray": "node desktop-agent/ultron-agent.mjs --tray --wake",
     "agent": "node desktop-agent/ultron-agent.mjs",
     "agent:install": "node desktop-agent/install-autostart.mjs",
     "agent:uninstall": "node desktop-agent/install-autostart.mjs --uninstall"
