@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { DesktopLinkModal } from "@/components/DesktopLinkModal";
 import { UltronCore } from "@/components/UltronCore";
+import {directOpenApp} from "@/lib/desktopCommands";
 import {
   beginDesktopTurn,
   pingDesktopAgent,
@@ -197,7 +198,9 @@ export default function HomePage() {
           throw new Error("Only Page Up and Page Down are supported in a focused local document.");
         if (steps.some(step=>step.type==="click") && (!control || !/\b(enable|disable|turn on|turn off) /i.test(text)))
           throw new Error("Use enable or disable with one exact local checkbox name. General clicks are unavailable.");
-        if (goal || steps.length) await beginDesktopTurn(controller.signal,started,control?text:"");
+        const direct = !goal && steps.length === 1 && steps[0].type === "open_app" &&
+          directOpenApp(text) === steps[0].app;
+        if (goal || steps.length) await beginDesktopTurn(controller.signal,started,control || direct ? text : "");
         if (goal) {
           const response = await fetch("/api/desktop/plan", {
             method:"POST",headers:{"Content-Type":"application/json"},

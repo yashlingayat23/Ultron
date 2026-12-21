@@ -7,6 +7,11 @@ import time
 from urllib.parse import quote, urlsplit
 from safety import guard, confirm
 
+
+def activity_monitor_attached():
+    import activity
+    return activity.state is not None
+
 SYSTEM = Path(os.environ["SystemRoot"]) / "System32"
 APPS = {"notepad":"notepad.exe", "calculator":"calc.exe","paint":"mspaint.exe","taskmanager":"taskmgr.exe",
         "word":"winword.exe","excel":"excel.exe","powerpoint":"powerpnt.exe","terminal":"wt.exe",
@@ -69,6 +74,19 @@ def resolve(name):
     raise LaunchError("APP_NOT_FOUND")
 
 
+def direct_installation(name, exe):
+    roots = []
+    if name == "chrome":
+        for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
+            if os.environ.get(key):
+                roots.append(Path(os.environ[key]) / "Google/Chrome/Application/chrome.exe")
+    elif name in ("notepad", "calculator", "paint"):
+        roots.append(SYSTEM / APPS[name])
+    # Reject redirection to any executable other than the expected fixed path.
+    real = os.path.normcase(os.path.realpath(exe))
+    return any(real == os.path.normcase(os.path.abspath(path)) for path in roots)
+
+
 def launch(body):
     guard()
     kind=body["type"]
@@ -126,7 +144,9 @@ def launch(body):
         raise ValueError("Unsupported launch.")
     if not exe.is_file():
         raise LaunchError("APP_NOT_FOUND")
-    if kind!="handoff":
+    direct = (kind == "open_app" and body.get("_directOpen") is True and
+              activity_monitor_attached() and direct_installation(body["app"],exe))
+    if kind!="handoff" and not direct:
         confirm("Launch this application once?\n"+str(exe)+"\n"+"\n".join(args))
     guard()
     try:

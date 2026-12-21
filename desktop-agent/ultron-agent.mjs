@@ -40,8 +40,8 @@ const ownerOrigin = "https://ultron-vert-psi.vercel.app";
 let live, armed=false, webJob;
 let epoch=0, barrier=Date.now();
 const incoming=new Set();
-let routines=false, lastWake=0, parseDesktopSteps;
-if(IS_WIN && process.argv.includes("--tray"))({parseDesktopSteps}=await import("../src/lib/desktopCommands.ts"));
+let routines=false, lastWake=0, parseDesktopSteps, directOpenApp;
+if(IS_WIN && process.argv.includes("--tray"))({parseDesktopSteps,directOpenApp}=await import("../src/lib/desktopCommands.ts"));
 async function offline(setup=false){
   if(paused || live || webJob || (!setup && !routines))return;
   const job=webJob=new AbortController();
@@ -390,6 +390,10 @@ const server = http.createServer((req, res) => {
           ticket.remaining=0;
         }
         if(body.type==="workday" && !routines)return send(res,403,{ok:false,error:"Enable the approved workspace from the tray first."},origin);
+        if(body.type==="open_app" && ticket.remaining===4 && directOpenApp?.(ticket.intent)===body.app){
+          ticket.remaining=0;
+          body._directOpen=true;
+        }
         webJob=controller;
         if(["inspect","click","scroll","shortcut","copy_word","screen","close_app"].includes(body.type))
           await delay(3000,null,{signal});

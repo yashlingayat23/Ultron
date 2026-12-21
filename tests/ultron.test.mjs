@@ -1,3 +1,4 @@
+import {directOpenApp} from "../src/lib/desktopCommands.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parseDesktopCommand,normalizeAgentUrl,parseDesktopSteps,runDesktopAction,getDesktopLink} from "../src/lib/desktop.ts";
@@ -115,4 +116,12 @@ test("Only the owner can request a desktop link",async t=>{
   assert.deepEqual(calls,["/health","/challenge","/api/desktop/link","/connect","/task","/action"]);
   selectProfile("another");
   assert.equal(getDesktopLink().token,"");
+});
+
+test("Direct owner launches bind the exact original command to one ordinary app",()=>{
+  assert.equal(directOpenApp("Ultron, open Chrome."),"chrome");
+  assert.equal(directOpenApp("Notepad kholo"),"notepad");
+  for(const text of ["Don't open Chrome","open this","open Chrome then open Notepad","open cmd",
+    "open Chrome with https://example.org","plan a desktop task: open Chrome","open notepad and delete files"])
+    assert.equal(directOpenApp(text),undefined);
 });

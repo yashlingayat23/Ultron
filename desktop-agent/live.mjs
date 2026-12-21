@@ -160,7 +160,8 @@ export function openLive(draft,closed,{worker=windowsTask,decide,overlay="overla
           await waitSpeech(active);
           if(Date.now()>=grantUntil)throw new Error("Window permission expired. Select Window again.");
           uncertain=true;
-          const output=await worker({type:"open_app",app},active,name);
+          const direct=["chrome","notepad","calculator","paint"].includes(app);
+          const output=await worker(direct?{type:"open_app",app,_directOpen:true}:{type:"open_app",app},active,name);
           active.throwIfAborted();
           uncertain=false;
           return output;

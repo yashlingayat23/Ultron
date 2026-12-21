@@ -69,6 +69,20 @@ class ChromeLaunch(unittest.TestCase):
                 confirm.assert_called_once()
                 spawn.assert_called_once()
 
+    def test_explicit_flag_needs_trusted_path_and_live_monitor(self):
+        import launch
+        for monitored,trusted,should_confirm in ((True,True,False),(False,True,True),(True,False,True)):
+            with tempfile.TemporaryDirectory() as tmp:
+                exe=Path(tmp)/"notepad.exe"
+                exe.touch()
+                with patch.object(launch,"guard"), patch.object(launch,"resolve",return_value=exe), \
+                        patch.object(launch,"activity_monitor_attached",return_value=monitored), \
+                        patch.object(launch,"direct_installation",return_value=trusted), \
+                        patch.object(launch,"confirm") as confirm, patch.object(launch.subprocess,"Popen") as spawn:
+                    launch.launch({"type":"open_app","app":"notepad","_directOpen":True})
+                    self.assertEqual(confirm.call_count,int(should_confirm))
+                    spawn.assert_called_once()
+
     def test_declined_approval_does_not_spawn(self):
         import launch
         from safety import ApprovalDeclined

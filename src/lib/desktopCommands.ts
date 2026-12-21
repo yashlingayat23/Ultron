@@ -67,6 +67,16 @@ function stripWake(text: string): string {
     .trim();
 }
 
+// Only a single explicitly named app can use the short launch path.
+export function directOpenApp(raw: string): string | undefined {
+  const text = stripWake(raw).replace(/[.!]+$/, "");
+  const match = text.match(/^(?:open|launch) (?:the )?((?:google )?chrome|note ?pad|calc(?:ulator)?|paint)$/)
+    || text.match(/^((?:google )?chrome|note ?pad|calc(?:ulator)?|paint) (?:kholo|khol do|open karo)$/);
+  if (!match) return;
+  const name = match[1].replace(/ /g, "");
+  return name === "googlechrome" ? "chrome" : name === "calc" ? "calculator" : name;
+}
+
 export function parseDesktopCommand(raw: string): DesktopAction | null {
   const text = stripWake(raw).replace(/[.!]+$/, "");
   if (/^(?:explain (?:what['’]s on )?|describe |what['’]s on |what is on |analyze )(?:my |the )?screen\??$/.test(text)) return {type:"screen"};

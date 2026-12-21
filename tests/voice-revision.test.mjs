@@ -151,5 +151,5 @@ test("Live asks about unclear targets and opens one named app only in Act",async
   ui.event({mode:"Act"});
   ui.event({goal:"Open Chrome"});
   assert.equal(await finished.promise,"Chrome is already open.");
-  assert.deepEqual(calls,[{type:"open_app",app:"chrome"}]);
+  assert.deepEqual(calls,[{type:"open_app",app:"chrome",_directOpen:true}]);
 });
