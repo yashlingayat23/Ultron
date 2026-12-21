@@ -5,6 +5,19 @@ import {pythonWorker,windowsTask,withActivity} from "./windows.mjs";
 import {runLive,researchPages} from "./runner.mjs";
 
 const pipes={windowsHide:true,stdio:["pipe","pipe","ignore"]};
+const appNames=new Map([
+  ["chrome","chrome"],["google chrome","chrome"],["notepad","notepad"],["note pad","notepad"],
+  ["calculator","calculator"],["calc","calculator"],["paint","paint"],
+  ["edge","edge"],["microsoft edge","edge"],["file explorer","explorer"],
+  ["explorer","explorer"],["vs code","vscode"],["visual studio code","vscode"],
+]);
+
+export function directLiveApp(goal) {
+  const text=goal.trim().toLowerCase().replace(/[.!]+$/,"").replace(/\s+/g," ");
+  const match=text.match(/^(?:please )?(?:open|launch) (?:the )?([a-z ]+)$/)
+    || text.match(/^(?:please )?([a-z ]+) (?:kholo|khol do|open karo)$/);
+  return match ? appNames.get(match[1]) : undefined;
+}
 function receive(child,fn){
   child.stdin.on("error",()=>{});
   child.on("error",()=>{});
@@ -134,6 +147,29 @@ export function openLive(draft,closed,{worker=windowsTask,decide,overlay="overla
   }
   function submit(goal,vision,submitted=snapshot){
     if(!/^turn it (on|off)[.!]?$/i.test(goal))delete memory.reference;
+    if(/^(?:please )?open (?:this|that|it)[.!]?$/i.test(goal))
+      return send({state:"Choose an app",reply:"Which app should I open? Say the name, for example 'Open Chrome'."});
+    const app=directLiveApp(goal);
+    if(app){
+      if(mode!=="Act" || !scope)
+        return send({state:"Local action not started",reply:"Choose an approved window and Act mode first. Then say 'Open "+app+"'. If Windows asks, press Y to approve."});
+      previousGoal="";
+      start(async signal=>{
+        send({goal,state:"Opening "+app,reply:"If Windows asks, press Y to approve.",});
+        const result=await monitor(signal,async(active,name)=>{
+          await waitSpeech(active);
+          if(Date.now()>=grantUntil)throw new Error("Window permission expired. Select Window again.");
+          uncertain=true;
+          const output=await worker({type:"open_app",app},active,name);
+          active.throwIfAborted();
+          uncertain=false;
+          return output;
+        });
+        signal.throwIfAborted();
+        send({state:"Desktop response",reply:result.message});
+      });
+      return;
+    }
     if(/^(?:session draft|revise draft|dictate|undo draft|new note|compare pages|research pages|find files|preview file|copy file|revise file|edit file|open file)\b/i.test(goal))previousGoal="";
     const draft=goal.match(/^(?:session draft|revise draft|dictate) (.+)$/is);
     if(draft || /^undo (?:session )?draft[.!]?$/i.test(goal)){

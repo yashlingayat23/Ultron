@@ -4,7 +4,7 @@ import {EventEmitter} from "node:events";
 import {PassThrough} from "node:stream";
 import {setTimeout as delay} from "node:timers/promises";
 import {interruptibleRoutine} from "../desktop-agent/background.mjs";
-import {openLive} from "../desktop-agent/live.mjs";
+import {directLiveApp,openLive} from "../desktop-agent/live.mjs";
 
 function pipe(){
   const child=new EventEmitter();
@@ -121,4 +121,35 @@ test("Stop keeps an unverified desktop effect visible without repeating it",asyn
   await delay(20);
   assert.equal(writes,1);
   assert.ok(!states.some(e=>e.state==="Verified"));
+});
+
+test("Live named open commands are exact and local",()=>{
+  assert.equal(directLiveApp("Open Google Chrome"),"chrome");
+  assert.equal(directLiveApp("Notepad kholo!"),"notepad");
+  for(const goal of ["Open this","Don’t open Chrome","Chrome and Notepad kholo","Open Chrome and run a script","Open a.exe","Should I open Chrome?"])
+    assert.equal(directLiveApp(goal),undefined);
+});
+test("Live asks about unclear targets and opens one named app only in Act",async t=>{
+  const ui=pipe(), selected=Promise.withResolvers(), finished=Promise.withResolvers(), calls=[], states=[];
+  const session=openLive("",()=>{},{spawn:()=>ui,focusDelay:0,
+    observe:e=>{states.push(e);if(e.hwnd)selected.resolve();if(e.state==="Desktop response")finished.resolve(e.reply);},
+    monitor:(s,run)=>run(s,"fixture"),
+    worker:async b=>{
+      if(b.type==="bind")return {key:[1],app:"notepad.exe",title:"fixture"};
+      if(b.type==="authorize")return {};
+      calls.push(b);
+      return {message:"Chrome is already open."};
+    }});
+  t.after(()=>session.end());
+  ui.event({goal:"Open this"});
+  assert.match(states.at(-1).reply,/Which app/);
+  ui.event({choose:true});
+  await selected.promise;
+  ui.event({goal:"Open Chrome"});
+  assert.match(states.at(-1).reply,/Act mode/);
+  assert.equal(calls.length,0);
+  ui.event({mode:"Act"});
+  ui.event({goal:"Open Chrome"});
+  assert.equal(await finished.promise,"Chrome is already open.");
+  assert.deepEqual(calls,[{type:"open_app",app:"chrome"}]);
 });
