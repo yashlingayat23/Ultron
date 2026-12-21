@@ -429,10 +429,17 @@ const server = http.createServer((req, res) => {
         });
         signal.throwIfAborted();
         send(res,200,outcome,origin);
-      } catch {
+      } catch (error) {
         session.tasks.delete(taskId);
         if(res.headersSent || res.destroyed)return;
-        send(res,500,{ok:false,error:"Stopped or unverified. Outcome uncertain if dispatched. Inspect the target before retrying."},origin);
+        const known=new Map([
+          ["APP_NOT_FOUND","I could not find the requested application. No action was performed."],
+          ["APP_LAUNCH_FAILED","Windows refused the app launch. Check that the app opens normally."],
+          ["APPROVAL_DECLINED","You declined the Windows approval. No action was performed."],
+          ["APPROVAL_EXPIRED","The Windows approval timed out. No action was performed."],
+        ]);
+        const message=known.get(error?.code);
+        send(res,message?409:500,{ok:false,error:message||"Stopped or unverified. If an action started, check the app before retrying. For a Windows approval prompt, use Y; pointer movement can cancel it."},origin);
       } finally {
         if(webJob===controller) webJob=undefined;
       }

@@ -3,6 +3,7 @@ import os
 import ctypes
 from pathlib import Path
 import subprocess
+import time
 from urllib.parse import quote, urlsplit
 from safety import guard, confirm
 
@@ -13,6 +14,32 @@ APPS = {"notepad":"notepad.exe", "calculator":"calc.exe","paint":"mspaint.exe","
 URIS = {"camera":"microsoft.windows.camera:", "settings":"ms-settings:", "spotify":"spotify:", "whatsapp":"whatsapp:"}
 
 
+class LaunchError(ValueError):
+    def __init__(self, code):
+        self.code = code
+
+
+def chrome_window_visible(exe):
+    import win32gui
+    import win32process
+    import win32ts
+    from live_tools import process_path
+    expected = os.path.normcase(os.path.realpath(exe))
+    session = win32ts.ProcessIdToSessionId(os.getpid())
+    found = []
+    def inspect(hwnd, _):
+        try:
+            if (win32gui.IsWindowVisible(hwnd) and win32gui.GetClassName(hwnd) == "Chrome_WidgetWin_1"
+                    and win32ts.ProcessIdToSessionId(win32process.GetWindowThreadProcessId(hwnd)[1]) == session
+                    and process_path(hwnd) == expected):
+                found.append(hwnd)
+        except Exception:
+            pass
+        return True
+    win32gui.EnumWindows(inspect, None)
+    return bool(found)
+
+
 def resolve(name):
     import winreg
     if name=="explorer":
@@ -20,6 +47,12 @@ def resolve(name):
     exe=APPS[name]
     if (SYSTEM/exe).is_file():
         return SYSTEM/exe
+    if name=="chrome":
+        for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
+            if os.environ.get(key):
+                path = Path(os.environ[key]) / "Google/Chrome/Application/chrome.exe"
+                if path.is_file():
+                    return path
     if name=="terminal":
         return Path(os.environ["LOCALAPPDATA"])/"Microsoft/WindowsApps/wt.exe"
     if name=="vscode":
@@ -33,13 +66,14 @@ def resolve(name):
                 return path
         except OSError:
             pass
-    raise ValueError("Application unavailable.")
+    raise LaunchError("APP_NOT_FOUND")
 
 
 def launch(body):
     guard()
     kind=body["type"]
     args=[]
+    verify_chrome=False
     if kind=="lock_screen":
         confirm("Lock this Windows session?")
         guard()
@@ -66,6 +100,10 @@ def launch(body):
             os.startfile(URIS[name])
             return "Launch requested."
         exe=resolve(name)
+        verify_chrome=name=="chrome"
+        if verify_chrome and chrome_window_visible(exe):
+            guard()
+            return "Chrome is already open."
     elif kind=="open_folder":
         from workspace import folder
         target=folder(Path.home()/body["folder"].capitalize())
@@ -87,9 +125,20 @@ def launch(body):
     else:
         raise ValueError("Unsupported launch.")
     if not exe.is_file():
-        raise ValueError("Application unavailable.")
+        raise LaunchError("APP_NOT_FOUND")
     if kind!="handoff":
         confirm("Launch this application once?\n"+str(exe)+"\n"+"\n".join(args))
     guard()
-    subprocess.Popen([str(exe),*args],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    return "Launch requested. Check the target window."
+    try:
+        subprocess.Popen([str(exe),*args],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    except OSError:
+        raise LaunchError("APP_LAUNCH_FAILED") from None
+    if verify_chrome:
+        until=time.monotonic()+3
+        while time.monotonic()<until:
+            guard()
+            if chrome_window_visible(exe):
+                guard()
+                return "Chrome is open."
+            time.sleep(.1)
+    return "Launch requested. I could not verify a new window; check before retrying."

@@ -47,5 +47,41 @@ class WindowsActions(unittest.TestCase):
             windows.execute({"type": "shell"})
 
 
+class ChromeLaunch(unittest.TestCase):
+    def test_already_open_does_not_spawn(self):
+        import launch
+        with patch.object(launch,"guard"), patch.object(launch,"resolve",return_value=Path("chrome.exe")), \
+                patch.object(launch,"chrome_window_visible",return_value=True), \
+                patch.object(launch,"confirm") as confirm, patch.object(launch.subprocess,"Popen") as spawn:
+            self.assertEqual(launch.launch({"type":"open_app","app":"chrome"}),"Chrome is already open.")
+            confirm.assert_not_called()
+            spawn.assert_not_called()
+
+    def test_approved_launch_reports_verified_window_once(self):
+        import launch
+        with tempfile.TemporaryDirectory() as tmp:
+            exe=Path(tmp)/"chrome.exe"
+            exe.touch()
+            with patch.object(launch,"guard"), patch.object(launch,"resolve",return_value=exe), \
+                    patch.object(launch,"chrome_window_visible",side_effect=[False,True]), \
+                    patch.object(launch,"confirm") as confirm, patch.object(launch.subprocess,"Popen") as spawn:
+                self.assertEqual(launch.launch({"type":"open_app","app":"chrome"}),"Chrome is open.")
+                confirm.assert_called_once()
+                spawn.assert_called_once()
+
+    def test_declined_approval_does_not_spawn(self):
+        import launch
+        from safety import ApprovalDeclined
+        with tempfile.TemporaryDirectory() as tmp:
+            exe=Path(tmp)/"chrome.exe"
+            exe.touch()
+            with patch.object(launch,"guard"), patch.object(launch,"resolve",return_value=exe), \
+                    patch.object(launch,"chrome_window_visible",return_value=False), \
+                    patch.object(launch,"confirm",side_effect=ApprovalDeclined), patch.object(launch.subprocess,"Popen") as spawn:
+                with self.assertRaises(ApprovalDeclined):
+                    launch.launch({"type":"open_app","app":"chrome"})
+                spawn.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -347,4 +347,9 @@ if __name__ == "__main__":
     except TimeoutError:
         print(json.dumps({"error":"Windows read timed out.", "code":"READ_TRANSIENT"}))
     except Exception as exc:
-        print(json.dumps({"error": str(exc)[:300] if type(exc) is ValueError else "Windows could not verify this action."}))
+        if isinstance(exc, ValueError) and getattr(exc,"code",None) in {
+            "APP_NOT_FOUND", "APP_LAUNCH_FAILED", "APPROVAL_DECLINED", "APPROVAL_EXPIRED"
+        }:
+            print(json.dumps({"error":"Windows stopped the request.", "code":exc.code}))
+        else:
+            print(json.dumps({"error": str(exc)[:300] if type(exc) is ValueError else "Windows could not verify this action."}))

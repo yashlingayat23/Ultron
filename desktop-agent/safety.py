@@ -35,6 +35,14 @@ def guard():
         raise ValueError("Windows session locked or inactive.")
 
 
+class ApprovalDeclined(ValueError):
+    code = "APPROVAL_DECLINED"
+
+
+class ApprovalExpired(ValueError):
+    code = "APPROVAL_EXPIRED"
+
+
 def confirm(message):
     guard()
     start = time.monotonic()
@@ -42,10 +50,10 @@ def confirm(message):
     if activity.state is not None:
         message += "\n\nPress Y to approve. Moving the pointer or typing anything else cancels."
     if ctypes.windll.user32.MessageBoxW(None, message, "Ultron | Review on this laptop", 0x50134) != 6:
-        raise ValueError("Cancelled on the laptop.")
+        raise ApprovalDeclined("Cancelled on the laptop.")
     activity.review(False)
     if time.monotonic() - start > 30:
-        raise ValueError("Approval expired.")
+        raise ApprovalExpired("Approval expired.")
     guard()
 
 
