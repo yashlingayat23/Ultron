@@ -1,4 +1,4 @@
-import {spawn} from "node:child_process";
+import {pythonWorker} from "./windows.mjs";
 import {randomBytes} from "node:crypto";
 import {existsSync,writeFileSync,unlinkSync} from "node:fs";
 import {createInterface} from "node:readline";
@@ -8,29 +8,76 @@ const here = name => fileURLToPath(new URL(name,import.meta.url));
 const pauseFile = here(".wake-paused");
 const states = new Set(["listening","locked","unavailable","awake"]);
 
-export function createHandoff() {
-  let pending;
+export function createHandoff(openCore) {
+  let pending,opener;
   return {
     issue(command) {
       const id = randomBytes(24).toString("base64url");
-      pending = {id,command};
+      opener?.abort();
+      pending = {id,command,startedAt:Date.now()};
+      if(openCore){
+        const current=opener=new AbortController();
+        openCore(id,AbortSignal.any([current.signal,AbortSignal.timeout(5000)])).catch(()=>{
+          if(pending?.id===id)pending=undefined;
+        });
+      }
       setTimeout(()=>{ if (pending?.id===id) pending=undefined; },30000).unref();
       return id;
     },
-    take(id) {
+    take(id,record=false) {
       if (!pending || pending.id!==id) return null;
-      const {command}=pending;
+      const result=pending;
       pending=undefined;
-      return command;
+      return record ? result : result.command;
     },
-    clear(){ pending=undefined; },
+    clear(){ pending=undefined;opener?.abort();opener=undefined; },
   };
 }
 
-export function backgroundWake(openCore) {
-  const handoff = createHandoff();
+export async function interruptibleRoutine(job,run,spawn=pythonWorker){
+  job.signal.throwIfAborted();
+  const mic=spawn("wake.py",["--interrupt"],{windowsHide:true,stdio:["pipe","pipe","ignore"]});
+  const abort=()=>job.abort();
+  const release=()=>mic.kill();
+  const closed=new Promise(resolve=>mic.once("close",resolve));
+  const timer=setTimeout(abort,10000);
+  mic.on("error",abort);
+  mic.on("close",abort);
+  mic.stdin.on("error",abort);
+  job.signal.addEventListener("abort",release,{once:true});
+  try{
+    await new Promise((resolve,reject)=>{
+      job.signal.addEventListener("abort",()=>reject(job.signal.reason),{once:true});
+      createInterface({input:mic.stdout}).on("line",line=>{
+        try{
+          if(JSON.parse(line).state==="listening"){clearTimeout(timer);resolve();return;}
+        }catch{/* malformed state stops the routine */}
+        abort();
+      });
+    });
+    job.signal.throwIfAborted();
+    return await run(job.signal);
+  }finally{
+    clearTimeout(timer);
+    mic.off("close",abort);
+    mic.off("error",abort);
+    job.signal.removeEventListener("abort",release);
+    release();
+    await closed;
+  }
+}
+
+export function backgroundWake(openCore, local = ()=>false) {
+  const handoff = createHandoff(openCore);
+  const streams=new Set();
   let ready = false, blocked = false, muted = existsSync(pauseFile);
-  let child, timer, clients = 0, state = "starting";
+  let generation=0;
+  let closing, child, timer, clients = 0, state = "starting";
+  function invalidate(){
+    generation++;
+    handoff.clear();
+    stop();
+  }
   function status(value) {
     state = value;
     writeFileSync(here(".wake-status"), value);
@@ -39,7 +86,13 @@ export function backgroundWake(openCore) {
     clearTimeout(timer);
     const previous=child;
     child=undefined;
-    previous?.stdin.end();
+    if(previous){
+      closing=new Promise(resolve=>previous.once("close",()=>{
+        closing=undefined;
+        resolve();
+      }));
+      previous.kill();
+    }
   }
   function reconcile() {
     if (!ready || muted || blocked || clients) {
@@ -47,11 +100,13 @@ export function backgroundWake(openCore) {
       status(!ready ? "offline" : muted || blocked ? "paused" : "core");
       return;
     }
-    if (child) return;
+    if (child)return;
+    if(closing){closing.then(reconcile);return;}
     clearTimeout(timer);
     status("starting");
-    const worker = spawn(here(".venv/Scripts/python.exe"),["-X","utf8","-u",here("wake.py")],
-      {windowsHide:true,stdio:["pipe","pipe","ignore"]});
+    let worker;
+    try {worker = pythonWorker("wake.py",[],
+      {windowsHide:true,stdio:["pipe","pipe","ignore"]});} catch {status("unavailable");return;}
     child=worker;
     worker.stdin.on("error",()=>{});
     worker.on("error",()=>{});
@@ -68,17 +123,22 @@ export function backgroundWake(openCore) {
       if (states.has(event.state)) status(event.state);
       if (typeof event.command !== "string") return;
       stop();
+      if(local(event.command))return;
       status("opening");
-      const id=handoff.issue(event.command);
-      openCore(id).catch(()=>status("unavailable"));
+      handoff.issue(event.command);
       timer=setTimeout(reconcile,12000);
     });
   }
   return {
+    cancel(){invalidate();for(const end of streams)end();if(ready)reconcile();},
+    interrupting:()=>status("interrupting"),
+    restore:reconcile,
     status:()=>state,
+    occupied:()=>clients>0,
+    settled:()=>closing || Promise.resolve(),
     tray(available) {
       ready=available;
-      if (!ready) handoff.clear();
+      if (!ready) invalidate();
       reconcile();
     },
     pause(value, persistent=false) {
@@ -87,17 +147,24 @@ export function backgroundWake(openCore) {
         if (value) writeFileSync(pauseFile,"paused");
         else if (existsSync(pauseFile)) unlinkSync(pauseFile);
       } else blocked=value;
-      if (value) handoff.clear();
+      if (value) invalidate();
       reconcile();
     },
-    attach(res,session,id,origin) {
+    async attach(res,session,id,origin,browserOnly=false) {
+      const submitted=generation;
       clients++;
       reconcile();
-      const command=handoff.take(id);
+      await closing;
+      if(res.destroyed || session.controller.signal.aborted || submitted!==generation || session.until<=Date.now()){
+        clients--;reconcile();res.end();return;
+      }
+      const lease=session.mic=randomBytes(24).toString("base64url");
+      const record=browserOnly?null:handoff.take(id,true);
       res.writeHead(200,{"Content-Type":"application/x-ndjson","Cache-Control":"no-store",
         "Access-Control-Allow-Origin":origin,"Vary":"Origin"});
-      res.write(JSON.stringify({command})+"\n");
-      const end=()=>res.end();
+      res.write(JSON.stringify(browserOnly?{browser:true}:{command:record?.command,startedAt:record?.startedAt,lease})+"\n");
+      const end=()=>{session.routine?.abort();session.mic=undefined;res.end();};
+      streams.add(end);
       const ping=setInterval(()=>{
         if (session.until<=Date.now()) end();
         else res.write("\n");
@@ -105,7 +172,10 @@ export function backgroundWake(openCore) {
       session.controller.signal.addEventListener("abort",end,{once:true});
       res.once("close",()=>{
         session.controller.signal.removeEventListener("abort",end);
+        streams.delete(end);
+        session.routine?.abort();
         clearInterval(ping);
+        if(session.mic===lease)session.mic=undefined;
         clients--;
         reconcile();
       });

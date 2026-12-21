@@ -80,7 +80,7 @@ test("Hands-free launches for owner only and honors later manual mode",()=>{
   assert.equal(getVoicePrefs().alwaysListen,false);
 });
 
-test("A signed-in member can link locally and open Chrome without sharing the token",async t=>{
+test("Only the owner can request a desktop link",async t=>{
   const storage = new Map();
   const previous = globalThis.window;
   t.after(()=>{globalThis.window=previous;selectProfile("");});
@@ -97,8 +97,9 @@ test("A signed-in member can link locally and open Chrome without sharing the to
     if(path==="/health") return Response.json({paired:false});
     if(path==="/challenge") return Response.json({challenge:"a".repeat(43)});
     if(path==="/api/desktop/link") return Response.json({proof:"proof"});
-    if(path==="/connect") return Response.json({token:"member-token"});
-    assert.equal(options.headers["X-Ultron-Token"],"member-token");
+    if(path==="/task")return Response.json({id:"test"});
+    if(path==="/connect") return Response.json({version:"3.0.0",token:"owner-token"});
+    assert.equal(options.headers["X-Ultron-Token"],"owner-token");
     assert.deepEqual(JSON.parse(options.body),{type:"open_app",app:"chrome"});
     return Response.json({ok:true});
   });
@@ -107,8 +108,11 @@ test("A signed-in member can link locally and open Chrome without sharing the to
   assert.equal((await runDesktopAction(command)).ok,false);
   assert.equal(calls.length,0);
   selectProfile("member");
+  assert.equal((await runDesktopAction(command)).ok,false);
+  assert.equal(calls.length,0);
+  selectProfile("owner",true);
   assert.equal((await runDesktopAction(command)).ok,true);
-  assert.deepEqual(calls,["/health","/challenge","/api/desktop/link","/connect","/action"]);
+  assert.deepEqual(calls,["/health","/challenge","/api/desktop/link","/connect","/task","/action"]);
   selectProfile("another");
   assert.equal(getDesktopLink().token,"");
 });

@@ -1,6 +1,7 @@
 "use client";
 
-import { selectProfile, profileKey } from "@/lib/storage";
+import { disconnectDesktop } from "@/lib/desktop";
+import { isOwnerProfile, selectProfile, profileKey } from "@/lib/storage";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -36,24 +37,27 @@ export function HudShell({ children }: { children: React.ReactNode }) {
   const [online,setOnline] = useState(false);
   const [warning,setWarning] = useState("");
   useEffect(() => {
-    let active = true;
+    let active = true, revision=0;
     const check = async () => {
+      const request=++revision;
       try {
         const response = await fetch("/api/auth/status",{cache:"no-store",signal:AbortSignal.timeout(5000)});
         if (!response.ok) throw new Error();
         const status = await response.json();
-        if (!active) return;
+        if (!active || request!==revision) return;
         const next = status.connected && status.profile
           ? status.profile
           : process.env.NODE_ENV === "development" ? "" : "guest";
+        if (isOwnerProfile() && (!status.isOwner || profileKey("") !== "ultron_"+next+"_")) void disconnectDesktop(false).catch(()=>console.warn("Desktop revocation unconfirmed. Restart the agent."));
         selectProfile(next, status.connected === true && status.isOwner === true);
         setProfile(next);
         setCanSignIn(status.signInEnabled === true);
         setOnline(true);
       } catch {
-        if (!active) return;
+        if (!active || request!==revision) return;
         setOnline(false);
         const fallback = process.env.NODE_ENV === "development" ? "" : "guest";
+        // A transient status failure drops local authority without impersonating logout.
         selectProfile(fallback);
         setProfile(fallback);
       }

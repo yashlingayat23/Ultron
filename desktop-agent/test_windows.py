@@ -7,7 +7,7 @@ import windows
 
 class WindowsActions(unittest.TestCase):
     def test_sort_and_undo(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(windows, "confirm") as confirm:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(windows, "confirm") as confirm, patch.object(windows,"guard"):
             root = Path(tmp)
             with patch.object(windows, "HERE", root):
                 (root / "Images").mkdir()
@@ -22,6 +22,17 @@ class WindowsActions(unittest.TestCase):
                 self.assertEqual((root / "Documents" / "example.pdf").read_text(), "example")
                 self.assertIn("Moved 1", windows.organize(root, True))
                 self.assertEqual((root / "example.pdf").read_text(), "example")
+
+    def test_changed_file_not_undone(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(windows,"confirm"), patch.object(windows,"guard"):
+            root=Path(tmp)
+            with patch.object(windows,"HERE",root):
+                (root/"first.txt").write_text("first")
+                windows.organize(root)
+                edited=root/"Documents"/"first.txt"
+                edited.write_text("changed")
+                self.assertIn("Moved 0",windows.organize(root,True))
+                self.assertEqual(edited.read_text(),"changed")
 
     def test_cancel(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(windows, "confirm", side_effect=ValueError):
