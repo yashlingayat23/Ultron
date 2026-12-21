@@ -16,6 +16,7 @@ SYSTEM = Path(os.environ["SystemRoot"]) / "System32"
 APPS = {"notepad":"notepad.exe", "calculator":"calc.exe","paint":"mspaint.exe","taskmanager":"taskmgr.exe",
         "word":"winword.exe","excel":"excel.exe","powerpoint":"powerpnt.exe","terminal":"wt.exe",
         "vscode":"Code.exe","edge":"msedge.exe","chrome":"chrome.exe","explorer":"explorer.exe"}
+WHATSAPP_APP_ID = r"shell:AppsFolder\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
 URIS = {"camera":"microsoft.windows.camera:", "settings":"ms-settings:", "spotify":"spotify:", "whatsapp":"whatsapp:"}
 
 
@@ -112,6 +113,16 @@ def launch(body):
         return "Close requested. Check unsaved work."
     if kind=="open_app":
         name=body["app"]
+        if name=="whatsapp" and body.get("_directOpen") is True and activity_monitor_attached():
+            # Activate only the installed app identity. Never pass a phone number,
+            # chat, URI or message from the request into the shell.
+            guard()
+            try:
+                subprocess.Popen([str(resolve("explorer")),WHATSAPP_APP_ID],
+                                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            except OSError:
+                raise LaunchError("APP_LAUNCH_FAILED") from None
+            return "Requested WhatsApp to open. No message was sent."
         if name in URIS:
             confirm("Open registered application "+URIS[name]+"?")
             guard()

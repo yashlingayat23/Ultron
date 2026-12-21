@@ -83,6 +83,17 @@ class ChromeLaunch(unittest.TestCase):
                     self.assertEqual(confirm.call_count,int(should_confirm))
                     spawn.assert_called_once()
 
+    def test_direct_whatsapp_only_activates_the_fixed_store_identity(self):
+        import launch
+        exe=Path("C:/Windows/explorer.exe")
+        with patch.object(launch,"guard"),patch.object(launch,"resolve",return_value=exe), \
+                patch.object(launch,"activity_monitor_attached",return_value=True), \
+                patch.object(launch,"confirm") as confirm,patch.object(launch.subprocess,"Popen") as spawn:
+            result=launch.launch({"type":"open_app","app":"whatsapp","_directOpen":True})
+            self.assertIn("No message was sent.",result)
+            self.assertEqual(spawn.call_args.args[0],[str(exe),launch.WHATSAPP_APP_ID])
+            confirm.assert_not_called()
+
     def test_declined_approval_does_not_spawn(self):
         import launch
         from safety import ApprovalDeclined

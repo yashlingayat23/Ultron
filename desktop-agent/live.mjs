@@ -8,6 +8,7 @@ const pipes={windowsHide:true,stdio:["pipe","pipe","ignore"]};
 const appNames=new Map([
   ["chrome","chrome"],["google chrome","chrome"],["notepad","notepad"],["note pad","notepad"],
   ["calculator","calculator"],["calc","calculator"],["paint","paint"],
+  ["whatsapp","whatsapp"],["whats app","whatsapp"],
   ["edge","edge"],["microsoft edge","edge"],["file explorer","explorer"],
   ["explorer","explorer"],["vs code","vscode"],["visual studio code","vscode"],
 ]);
@@ -160,7 +161,7 @@ export function openLive(draft,closed,{worker=windowsTask,decide,overlay="overla
           await waitSpeech(active);
           if(Date.now()>=grantUntil)throw new Error("Window permission expired. Select Window again.");
           uncertain=true;
-          const direct=["chrome","notepad","calculator","paint"].includes(app);
+          const direct=["chrome","notepad","calculator","paint","whatsapp"].includes(app);
           const output=await worker(direct?{type:"open_app",app,_directOpen:true}:{type:"open_app",app},active,name);
           active.throwIfAborted();
           uncertain=false;

@@ -121,6 +121,9 @@ test("Only the owner can request a desktop link",async t=>{
 test("Direct owner launches bind the exact original command to one ordinary app",()=>{
   assert.equal(directOpenApp("Ultron, open Chrome."),"chrome");
   assert.equal(directOpenApp("Notepad kholo"),"notepad");
+  assert.equal(directOpenApp("Open WhatsApp"),"whatsapp");
+  assert.equal(directOpenApp("Whats app kholo"),"whatsapp");
+  assert.equal(directOpenApp("Open WhatsApp and send hi"),undefined);
   for(const text of ["Don't open Chrome","open this","open Chrome then open Notepad","open cmd",
     "open Chrome with https://example.org","plan a desktop task: open Chrome","open notepad and delete files"])
     assert.equal(directOpenApp(text),undefined);
