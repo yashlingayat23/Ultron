@@ -35,6 +35,17 @@ try {
   const sendChat = body => fetch(origin+"/api/chat",{method:"POST",headers:ownerHeaders,body});
   assert.equal((await sendChat(JSON.stringify(large))).status,413);
   assert.equal((await sendChat(serializeChat(large))).status,200);
+  const connect = await fetch(origin+"/api/auth/google?mode=readonly&returnTo=/brief",{headers:ownerHeaders,redirect:"manual"});
+  const scopes = new URL(connect.headers.get("location")).searchParams.get("scope").split(" ");
+  assert.deepEqual(scopes.filter(s=>s.startsWith("https://")).sort(),[
+    "https://www.googleapis.com/auth/calendar.readonly","https://www.googleapis.com/auth/youtube.readonly"
+  ]);
+  const brief = await fetch(origin+"/api/brief",{method:"POST",headers:ownerHeaders,
+    body:JSON.stringify({watchlist:[{symbol:"NVDA"}],timeZone:"UTC"})});
+  assert.equal(brief.status,200);
+  const report = await brief.json();
+  assert.equal(report.citations[0].uri,"https://example.org/market");
+  assert.match(report.calendarSummary,/unavailable/);
   const key = await (await fetch(origin+"/api/desktop/link")).json();
   const link = await fetch(origin+"/api/desktop/link",{method:"POST",headers:{
     origin: site, "X-Ultron-Challenge":challenge, cookie:"ultron_google_session="+cookie,

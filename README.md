@@ -22,9 +22,17 @@ Gemini uses GEMINI_API_KEY and optionally GEMINI_MODEL. Cloud speech uses ELEVEN
 - Tools supports a single PDF, plain text, PNG, JPEG or user-selected screen snapshot up to 2 MB. Review the selection before submitting to Gemini. Gmail access is read-only. Prepare reply copies an inbox preview into the question editor. Ask Gemini creates draft text. No email is sent.
 - Reminders are local to this browser. Keep the app open for alerts. Overdue items appear on return. Mark them done in Tools.
 
+## Live research and briefings
+
+Search web sends public query terms to Google News, Bing and Wikipedia. NASA's daily picture page supplies its own title. Gemini summarizes retrieved excerpts where possible. If Gemini is rate-limited, the app returns the source list directly. Search does not require the Gemini Google Search tool. Avoid including personal details in web queries.
+
+Morning Brief looks for recent public reports for up to eight watchlist symbols through Yahoo Finance, Google News and Bing News. No calendar, YouTube or memory data is included in those requests. Google Hub requests read-only Calendar and YouTube access separately from basic sign-in. Missing reports are omitted. Headlines are neither real-time quotes nor independently verified facts.
+
+Meeting Mode supports browser recognition or English transcription on a paired laptop. Only record with permission. Turn off saving before entering a transcript for a temporary preview. Summarization still sends the transcript to Gemini.
+
 ## Desktop agent
 
-Stop any older agent before starting this version. Run `npm run agent` for the agent without a microphone, or on Windows run `npm run agent:tray` for the tray and wake listener. The Windows `--tray` flag enables background wake by default. Use `--tray --no-wake` for a tray without listening. The tray also supports copying a pairing code, pausing, revoking access and exiting.
+The installed Windows launcher retries unexpected agent failures up to three times. Exit agent in the tray stops it until the next launch. Stop any older agent before starting this version. Run `npm run agent` for the agent without a microphone, or on Windows run `npm run agent:tray` for the tray and wake listener. The Windows `--tray` flag enables background wake by default. Use `--tray --no-wake` for a tray without listening. The tray also supports copying a pairing code, pausing, revoking access and exiting.
 
 ### Hey Ultron with the app closed
 

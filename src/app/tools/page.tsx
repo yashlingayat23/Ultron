@@ -47,6 +47,7 @@ export default function ToolsPage() {
     return true;
   }
   async function request(path:string,body:object) {
+    if (path === "/api/research") setAnswer("");
     setBusy(true);
     setNotice("");
     try {
@@ -91,7 +92,7 @@ export default function ToolsPage() {
     <div className="grid lg:grid-cols-2 gap-5 items-start">
       <section className={panel}>
         <h2 className={heading}>Research and documents</h2>
-        <p className="text-sm text-zinc-400">Review a PDF, image, text file or single screen snapshot. Only the question and selected attachment go to Gemini when you press Ask.</p>
+        <p className="text-sm text-zinc-400">Review a PDF, image, text file or single screen snapshot. Ask Gemini sends the question and attachment to Gemini. Search web uses public search providers and Gemini. Keep private data out of searches.</p>
         <div className="flex gap-2 flex-wrap">
           <label className={button}>Choose file<input className="sr-only" type="file" accept=".pdf,.txt,.jpg,.jpeg,.png"
             onChange={e=>{const file=e.target.files?.[0];if(file) void attach(file,file.name);e.target.value="";}}/></label>
@@ -106,7 +107,10 @@ export default function ToolsPage() {
           <button className={button} disabled={busy||!prompt.trim()} onClick={()=>void request("/api/research",{prompt,file:attachment})}>{busy?"Working…":"Ask Gemini"}</button>
           <button className={button} disabled={busy||!!attachment||!prompt.trim()} onClick={()=>void request("/api/research",{prompt,web:true})}>Search web</button>
         </div>
-        {answer && <div aria-live="polite" className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{answer}</div>}
+        {answer && <div aria-live="polite" className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{answer.split("\n").map((line,i)=>
+          <div key={i}>{/^https:\/\/\S+$/.test(line)
+            ? <a href={line} target="_blank" rel="noreferrer" className="text-cyan-300 underline">{line.split("/")[2]}</a>
+            : line}</div>)}</div>}
       </section>
       <div className="space-y-5">
         <section className={panel}>

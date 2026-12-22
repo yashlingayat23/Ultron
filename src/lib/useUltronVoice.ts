@@ -701,10 +701,11 @@ export function useUltronVoice({
   ]);
 
   // Meeting Mode: continuous speaker-call capture
-  const startMeetingMode = useCallback(() => {
+  const localCapture = useRef<ReturnType<typeof listenLocally> | null>(null);
+  const startMeetingMode = useCallback((useLaptop=false) => {
     const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setVoiceError("Web Speech API is required for Meeting Mode.");
+    if (!Ctor && !useLaptop) {
+      setVoiceError("Choose laptop transcription, use a speech-enabled browser, or paste notes.");
       return;
     }
 
@@ -724,6 +725,19 @@ export function useUltronVoice({
     isMeetingRef.current = true;
     setIsMeetingRecording(true);
 
+    if (useLaptop || !Ctor) {
+      localCapture.current = listenLocally(()=>setVoiceError(null), text=>{
+        if (!text) return;
+        meetingText.current += text+"\n";
+        setMeetingTranscript(meetingText.current);
+      }, message=>{
+        setVoiceError(message);
+        isMeetingRef.current = false;
+        setIsMeetingRecording(false);
+        localCapture.current = null;
+      }, true);
+      return;
+    }
     const launchMeetingRec = () => {
       if (!isMeetingRef.current) return;
       const rec = new Ctor();
@@ -784,6 +798,12 @@ export function useUltronVoice({
 
   const stopMeetingMode = useCallback(async () => {
     isMeetingRef.current = false;
+    if (localCapture.current) {
+      const ok = await localCapture.current.finish();
+      localCapture.current = null;
+      setIsMeetingRecording(false);
+      return ok ? meetingText.current : "";
+    }
     const rec = meetingRecRef.current;
     if (rec) {
       await new Promise<void>(resolve => {
@@ -804,6 +824,7 @@ export function useUltronVoice({
   useEffect(() => {
     return () => {
       isMeetingRef.current = false;
+      localCapture.current?.();
       for (const rec of [meetingRecRef.current, activeRecRef.current]) {
         if (!rec) continue;
         rec.onend = rec.onresult = rec.onerror = null;

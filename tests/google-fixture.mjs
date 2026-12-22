@@ -2,6 +2,9 @@
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input);
+  if (url.startsWith("https://feeds.finance.yahoo.com/") || url.startsWith("https://news.google.com/")) {
+    return new Response("<rss><channel><item><title>Nvidia updates its outlook</title><link>https://example.org/market</link><pubDate>"+new Date().toUTCString()+"</pubDate></item></channel></rss>");
+  }
   if (url.startsWith("https://generativelanguage.googleapis.com/")) {
     return Response.json({candidates:[{content:{role:"model",parts:[{text:JSON.stringify({reply:"Hello from the test provider."})}]}}]});
   }

@@ -423,12 +423,15 @@ const server = http.createServer((req, res) => {
   send(res, 404, { ok: false, error: "Not found." }, origin);
 });
 
-function showTray() {
+function showTray(attempt = 0) {
   const tray = spawn("powershell.exe", ["-NoProfile", "-STA", "-File", path.join(__dirname,"tray.ps1"),String(process.pid)], {
     windowsHide:true, stdio:["ignore","pipe","inherit"]
   });
   tray.on("error", () => console.warn("Windows tray unavailable."));
-  tray.on("close", () => wake?.tray(false));
+  tray.on("close", () => {
+    wake?.tray(false);
+    if (attempt < 3) setTimeout(() => showTray(attempt + 1), 3000);
+  });
   let pending = "";
   tray.stdout.setEncoding("utf8");
   tray.stdout.on("data", chunk => {
@@ -451,6 +454,13 @@ function showTray() {
   });
 }
 
+server.on("error", error => {
+  if (error.code === "EADDRINUSE") {
+    console.error("Desktop agent port is already in use:", PORT);
+    process.exit(98);
+  }
+  throw error;
+});
 server.listen(PORT, HOST, () => {
   rotateCode();
   setInterval(rotateCode, 600000).unref();

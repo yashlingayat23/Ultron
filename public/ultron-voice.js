@@ -4,8 +4,15 @@ class UltronSpeech extends AudioWorkletProcessor {
     super();
     this.buffer = new Int16Array(16000 * 12);
     this.length = this.silence = this.speech = 0;
+    this.port.onmessage = ({data}) => {
+      if (data !== "finish") return;
+      if (this.speech >= 2400) this.port.postMessage(this.buffer.slice(0,this.length));
+      this.port.postMessage("finished");
+      this.finished = true;
+    };
   }
   process(inputs) {
+    if (this.finished) return false;
     const samples = inputs[0]?.[0];
     if (!samples) return true;
     let power = 0;

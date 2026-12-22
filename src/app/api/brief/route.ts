@@ -5,10 +5,9 @@ import {
   fetchTodaysCalendarEvents,
   fetchYouTubeOverview,
 } from "@/lib/server/google-apis";
-import { getValidGoogleAccessToken } from "@/lib/server/google-oauth";
+import { getValidGoogleAccessToken, sessionToStatus } from "@/lib/server/google-oauth";
 import type {
   CalendarEventItem,
-  MemoryItem,
   WatchlistStock,
   YouTubeChannelStats,
 } from "@/lib/types";
@@ -18,7 +17,6 @@ async function handle(request: Request) {
     const body = (await request.json()) as {
       watchlist?: WatchlistStock[];
       timeZone?: string;
-      relevantMemories?: MemoryItem[];
     };
 
     const timeZone = body.timeZone || "Asia/Kolkata";
@@ -34,16 +32,19 @@ async function handle(request: Request) {
     let calendarEvents: CalendarEventItem[] = [];
     let youtubeChannel: YouTubeChannelStats | null = null;
 
-    const auth = await getValidGoogleAccessToken();
+    let calendarAvailable = false;
+    const auth = await getValidGoogleAccessToken().catch(()=>null);
     if (auth) {
+      const scopes = sessionToStatus(auth.session);
       const [calResult, ytResult] = await Promise.allSettled([
-        fetchTodaysCalendarEvents(auth.accessToken, timeZone),
-        fetchYouTubeOverview(auth.accessToken, true),
+        scopes.hasCalendarRead ? fetchTodaysCalendarEvents(auth.accessToken, timeZone) : null,
+        scopes.hasYoutubeRead ? fetchYouTubeOverview(auth.accessToken, true) : null,
       ]);
-      if (calResult.status === "fulfilled") {
+      if (calResult.status === "fulfilled" && calResult.value) {
+        calendarAvailable = true;
         calendarEvents = calResult.value;
       }
-      if (ytResult.status === "fulfilled") {
+      if (ytResult.status === "fulfilled" && ytResult.value) {
         youtubeChannel = ytResult.value.channel;
       }
     }
@@ -52,10 +53,7 @@ async function handle(request: Request) {
       watchlist,
       calendarEvents,
       youtubeChannel,
-      timeZone,
-      relevantMemories: Array.isArray(body.relevantMemories)
-        ? body.relevantMemories
-        : [],
+      calendarAvailable,
     });
 
     return NextResponse.json(brief);

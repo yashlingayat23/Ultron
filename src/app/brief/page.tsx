@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_WATCHLIST,
-  getRelevantMemories,
   getWatchlist, getVoicePrefs, archive, historyFor,
   saveWatchlist,
 } from "@/lib/storage";
@@ -75,18 +74,12 @@ export default function MorningBriefPage() {
     try {
       const timeZone =
         Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
-      const relevantMemories = getRelevantMemories(
-        "morning brief stocks goals schedule",
-        10
-      );
-
       const res = await fetch("/api/brief", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          watchlist,
+          watchlist: watchlist.map(({symbol,exchange})=>({symbol:symbol.slice(0,30),exchange})),
           timeZone,
-          relevantMemories,
         }),
       });
       const data = (await res.json()) as MorningBriefData & {
@@ -123,7 +116,7 @@ export default function MorningBriefPage() {
               </h1>
               <p className="text-xs text-[#8b93a7]">
                 One tap for today&apos;s Calendar, YouTube numbers, and live
-                Google Search-grounded watchlist intel.
+                watchlist news from public feeds.
               </p>
             </div>
           </div>
@@ -277,11 +270,16 @@ export default function MorningBriefPage() {
             </div>
           )}
 
+          {(!brief.youtubeChannel || brief.calendarSummary.includes("Calendar unavailable")) && (
+            <a className="text-sm text-cyan-300 underline" href="/api/auth/google?mode=readonly&returnTo=/brief">
+              Connect Calendar and YouTube (read only)
+            </a>
+          )}
           {/* Grounding Citations */}
           {brief.citations.length > 0 && (
             <div className="hud-panel rounded-2xl p-4">
               <div className="font-mono text-[10px] uppercase tracking-wider text-[#8b93a7] mb-2">
-                Google Search Grounding Sources
+                Dated reports and sources
               </div>
               <div className="flex flex-wrap gap-2">
                 {brief.citations.map((c, idx) => (

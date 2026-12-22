@@ -41,10 +41,10 @@ test("App lists and planner use complete supported commands",()=>{
 test("Local wake gate and audio worklet suppress silence",()=>{
   let Worklet;
   vm.runInNewContext(readFileSync("public/ultron-voice.js","utf8"),{
-    AudioWorkletProcessor:class {},registerProcessor:(_,ctor)=>{Worklet=ctor;}
+    AudioWorkletProcessor:class {port={}},registerProcessor:(_,ctor)=>{Worklet=ctor;}
   });
   const worker=new Worklet(),clips=[];
-  worker.port={postMessage:clip=>clips.push(clip)};
+  worker.port.postMessage=clip=>clips.push(clip);
   const frame=value=>worker.process([[new Float32Array(128).fill(value)]]);
   for(let i=0;i<180;i++) frame(0);
   assert.equal(clips.length,0);

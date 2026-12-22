@@ -68,6 +68,9 @@ export default function HomePage() {
 
   // Meeting Mode UI state
   const [past,setPast] = useState<MeetingSummaryData[]>([]);
+  const [saveMeeting,setSaveMeeting] = useState(true);
+  const [savedSummary,setSavedSummary] = useState(false);
+  const [localMeeting,setLocalMeeting] = useState(false);
   const [meetingTitle, setMeetingTitle] = useState("");
   const [meetingPanelOpen, setMeetingPanelOpen] = useState(false);
   const [meetingSummary, setMeetingSummary] =
@@ -323,8 +326,8 @@ export default function HomePage() {
   }, [voice.speak,voice.stopSpeaking]);
 
   useEffect(() => {
-    if (voice.meetingTranscript) saveDraft(voice.meetingTranscript);
-  }, [voice.meetingTranscript]);
+    if (saveMeeting && voice.meetingTranscript) saveDraft(voice.meetingTranscript);
+  }, [voice.meetingTranscript, saveMeeting]);
 
   const coreState: CoreState = voice.isMeetingRecording
     ? "meeting"
@@ -388,28 +391,22 @@ export default function HomePage() {
         throw new Error(data.error || "Failed to summarize meeting.");
       }
 
-      archive("meetings",data);
-      setPast(historyFor("meetings"));
       setMeetingSummary(data);
-      addOrUpdateMemories([
-        {
-          category: "meeting",
-          content: `${data.title}: ${data.memoryEntry}`,
-          source: "meeting",
-        },
-        ...data.actionItems.slice(0, 4).map((item) => ({
-          category: "task" as const,
-          content: `[${data.title}] ${item}`,
-          source: "meeting" as const,
-        })),
-      ]);
-      setMemoryCount(getMemories().length);
-
-      if (prefs.autoSpeak) {
-        await voice.speak(
-          `Meeting summarized and archived to memory, Boss. ${data.summary}`
-        );
+      setSavedSummary(false);
+      if (saveMeeting) {
+        archive("meetings",data);
+        setPast(historyFor("meetings"));
+        addOrUpdateMemories([
+          { category:"meeting", content:data.title+": "+data.memoryEntry, source:"meeting" },
+          ...data.actionItems.slice(0,4).map(item=>({
+            category:"task" as const, content:"["+data.title+"] "+item, source:"meeting" as const
+          }))
+        ]);
+        setMemoryCount(getMemories().length);
+        setSavedSummary(true);
       }
+
+      if (prefs.autoSpeak) await voice.speak(data.summary);
     } catch (err) {
       setMeetingError(
         err instanceof Error ? err.message : "Meeting summarization failed."
@@ -910,8 +907,7 @@ export default function HomePage() {
                 Meeting Mode // Live Speaker Capture
               </h2>
               <p className="text-xs text-[#8b93a7]">
-                Put your call on speaker. Ultron captures the transcript, summarizes
-                decisions &amp; action items, and saves them to Memory.
+                Record with permission. Summarizing sends the transcript to Gemini.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -919,7 +915,7 @@ export default function HomePage() {
                 <button
                   type="button"
                   disabled={isSummarizingMeeting || isThinking}
-                  onClick={voice.startMeetingMode}
+                  onClick={()=>voice.startMeetingMode(localMeeting)}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#ff3046] px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wider text-white shadow-[0_0_20px_rgba(255,48,70,0.5)] hover:bg-[#ff475b]"
                 >
                   <Radio className="h-3.5 w-3.5" />
@@ -939,6 +935,12 @@ export default function HomePage() {
             </div>
           </div>
 
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label><input type="checkbox" checked={saveMeeting} disabled={voice.isMeetingRecording || isSummarizingMeeting}
+              onChange={e=>setSaveMeeting(e.target.checked)}/> Save transcript draft, summary and memories</label>
+            {desktopPaired && <label><input type="checkbox" checked={localMeeting} disabled={voice.isMeetingRecording || isSummarizingMeeting}
+              onChange={e=>setLocalMeeting(e.target.checked)}/> Transcribe on laptop (English)</label>}
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <input
               type="text"
@@ -966,7 +968,7 @@ export default function HomePage() {
           {!voice.isMeetingRecording && <div className="flex gap-3 text-xs">
             <button onClick={() => voice.setMeetingTranscript(readDraft())}>Restore last transcript</button>
             <button onClick={() => {saveDraft("");voice.setMeetingTranscript("");}}>Discard transcript</button>
-            {past.length > 0 && <select aria-label="Meeting archive" className="bg-black" value="" onChange={e => setMeetingSummary(past[Number(e.target.value)])}>
+            {past.length > 0 && <select aria-label="Meeting archive" className="bg-black" value="" onChange={e => {setSavedSummary(true);setMeetingSummary(past[Number(e.target.value)]);}}>
               <option value="" disabled>Meeting history</option>{past.map((m,i) => <option key={i} value={i}>{m.title}</option>)}
             </select>}
           </div>}
@@ -992,7 +994,7 @@ export default function HomePage() {
                 </h3>
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#00e5ff]/15 px-2.5 py-0.5 font-mono text-[10px] text-[#00e5ff]">
                   <CheckCircle2 className="h-3 w-3" />
-                  Saved to Memory
+                  {savedSummary ? "Saved to Memory" : "Preview only"}
                 </span>
               </div>
               <p className="text-xs text-[#d6dce8] leading-relaxed">
